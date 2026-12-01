@@ -1,3 +1,7 @@
+<p align="center">
+  <a href="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"><img src="docs/banner.png" alt="ACIDRIPP Threat Analysis Toolkit: would the attacks we see work on you?" width="100%"></a>
+</p>
+
 # ACIDRIPP Threat Analysis Toolkit
 
 Free scanners for **macOS, Linux and Windows** that check one machine against what attackers actually did to our own decoy servers and websites: the ports they connect to, the passwords they guess, the files they drop, the servers their malware takes orders from, and the secret files they ask websites for.
