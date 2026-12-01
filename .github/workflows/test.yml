@@ -1,0 +1,83 @@
+# Runs both scanners on real Windows, Linux and macOS machines against planted test conditions, on every
+# change. The conditions are harmless stand-ins (an empty file with a name malware uses, a fake .env in a web
+# folder, a hosts line, a few log lines); nothing malicious is downloaded or run.
+name: test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test conditions
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force off | Out-Null
+          Invoke-WebRequest https://cybersecurity.acidripp.com/feed/toolkit/indicators.tsv -OutFile off/indicators.tsv -UseBasicParsing
+          Invoke-WebRequest https://cybersecurity.acidripp.com/feed/block/standard.plain -OutFile off/addresses.txt -UseBasicParsing
+          $a = (Get-Content off/addresses.txt | Select-Object -First 1)
+          New-Item -ItemType Directory -Force C:\inetpub\wwwroot\shop\public, C:\inetpub\logs\LogFiles\W3SVC1 | Out-Null
+          Set-Content C:\inetpub\wwwroot\.env "DB_PASSWORD=x"
+          New-Item -ItemType Directory -Force C:\inetpub\wwwroot\shop\public\.git | Out-Null
+          Set-Content C:\inetpub\wwwroot\shop\public\.git\config "[core]"
+          @("#Software: Microsoft Internet Information Services 10.0",
+            "#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken",
+            "2026-12-01 10:00:00 10.0.0.1 GET /.env - 443 - $a curl - 200 0 0 5",
+            "2026-12-01 10:00:01 10.0.0.1 POST /developmentserver/metadatauploader CONTENTTYPE=MODEL 443 - 203.0.113.5 x - 200 0 0 5",
+            "2026-12-01 10:00:02 10.0.0.1 GET /index.html - 443 - 203.0.113.6 x - 200 0 0 5",
+            "2026-12-01 10:00:03 10.0.0.1 GET /vpn/../vpns/cfg/smb.conf - 443 - 203.0.113.7 x - 404 0 0 5") | Set-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log
+          Add-Content C:\Windows\System32\drivers\etc\hosts "0.0.0.0 order.cozykoala.st`n203.0.113.99 street.cozykoala.st"
+      - name: Windows PowerShell 5.1, as the page's command runs it
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off
+      - name: Windows PowerShell 5.1, hidden errors shown
+        shell: powershell
+        run: |
+          $Error.Clear()
+          . .\scanners\acidripp-scan.ps1 -Offline off -NoReport | Out-Null
+          "HIDDEN ERRORS: $($Error.Count)"
+          $Error | Select-Object -First 40 | ForEach-Object { "{0}  [line {1}]" -f $_.ToString(), $_.InvocationInfo.ScriptLineNumber }
+          exit 0
+      - name: PowerShell 7
+        shell: pwsh
+        run: ./scanners/acidripp-scan.ps1 -Offline off -NoReport
+      - name: Online, the way a visitor runs it
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -NoReport | Select-Object -First 4
+  checksums:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: SHA256SUMS matches the scanners
+        run: cd scanners && sha256sum -c SHA256SUMS
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test conditions
+        run: |
+          mkdir -p off
+          curl -fsS -o off/indicators.tsv https://cybersecurity.acidripp.com/feed/toolkit/indicators.tsv
+          curl -fsS -o off/addresses.txt https://cybersecurity.acidripp.com/feed/block/standard.plain
+      - name: Planted conditions
+        run: |
+          echo "0.0.0.0 order.cozykoala.st" | sudo tee -a /etc/hosts
+          echo "203.0.113.99 street.cozykoala.st" | sudo tee -a /etc/hosts
+          sudo touch /var/tmp/.f
+      - name: Without administrator rights
+        run: sh scanners/acidripp-scan.sh --offline off
+      - name: With administrator rights
+        run: sudo sh scanners/acidripp-scan.sh --offline off --no-report
+      - name: Report file written
+        run: ls -l acidripp-scan-report-*.txt
