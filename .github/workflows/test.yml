@@ -49,7 +49,10 @@ jobs:
       - name: Online, the way a visitor runs it
         shell: powershell
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -NoReport | Select-Object -First 4
+          $out = powershell -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -NoReport
+          $out | Select-Object -First 4
+          if (-not ($out -match "^== Summary ==$")) { Write-Host "The scan did not finish."; exit 1 }
+          exit 0
   checksums:
     runs-on: ubuntu-latest
     steps:
