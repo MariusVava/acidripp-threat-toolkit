@@ -806,7 +806,7 @@ fi
 EZO='\[kworker/[0-9]+:[0-9]+S\]|\[IRCIN\]|Bot background pornit'
 N=0
 for f in /var/log/syslog /var/log/syslog.1 /var/log/messages /var/log/messages.1 /var/log/user.log /var/log/zimbra.log; do
-  [ -r "$f" ] && N=$((N + $(grep -c -E "$EZO" "$f" 2>/dev/null || echo 0)))
+  if [ -r "$f" ]; then C="$(grep -c -E "$EZO" "$f" 2>/dev/null || true)"; N=$((N + ${C:-0})); fi
 done
 if [ "$N" = 0 ] && [ ! -r /var/log/syslog ] && [ ! -r /var/log/messages ] && have journalctl; then N="$(journalctl --since "-14 days" --no-pager 2>/dev/null | grep -c -E "$EZO" || true)"; fi
 [ "${N:-0}" -gt 0 ] 2>/dev/null && { warn "$N system log lines carry the tags of ezo, the Perl IRC back door ([kworker/..S], [IRCIN], 'Bot background pornit')."; more "Read them before cleaning up: they list every command its operators ran on this machine. Then treat the machine as broken into."; }
