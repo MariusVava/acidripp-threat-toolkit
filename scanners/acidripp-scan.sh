@@ -11,21 +11,29 @@
 #   5. connections and start-up entries that mention the servers captured malware takes orders from
 #   6. secret files left inside web folders, from the list of files attackers ask websites for
 #   7. the machine's own logs, against the addresses that attacked us
+#   8. signs the malware families we caught leave on a machine: files, processes, connections, start-up entries
+#   9. settings those attacks rely on: databases, Redis, Docker, screen sharing, WordPress
+#  10. traces of those attacks in the machine's own logs: password guessing, exploit requests, database ransom
+#  11. passwords in this machine's setting files, against the passwords attackers tried on our decoys
 #
 # What it does not do: it changes nothing, installs nothing, and sends nothing about this machine anywhere.
+# It never signs in to anything and never contacts any machine but cybersecurity.acidripp.com.
 # It makes two downloads from cybersecurity.acidripp.com (the indicator list and the address list) and
 # writes one report file in the folder you run it from. Run it with sudo to include logs and settings
 # only the administrator can read; without sudo it says what it skipped.
+# Passwords it finds in setting files are hashed in memory and compared with the list; they are never shown,
+# written down or sent. --check-password does the same for passwords you type.
 #
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.0.1"
+VERSION="1.1.0"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
 OFFLINE=""
 WRITE_REPORT=1
+CHECKPW=0
 set -u
 umask 077
 LC_ALL=C; export LC_ALL
@@ -34,13 +42,15 @@ usage() {
   cat <<EOF
 ACIDRIPP Threat Analysis Toolkit scanner $VERSION (macOS and Linux)
 
-Usage: sh acidripp-scan.sh [--offline FOLDER] [--no-report]
+Usage: sh acidripp-scan.sh [--offline FOLDER] [--no-report] [--check-password]
 
   --offline FOLDER  do not download anything; read indicators.tsv and addresses.txt from FOLDER
                     (save them on another machine from
                      $BASE/feed/toolkit/indicators.tsv
                      $BASE/feed/block/standard.plain)
   --no-report       print the result only, write no report file
+  --check-password  only test passwords you type against the passwords attackers tried on our decoys.
+                    The test runs on this machine; nothing you type is shown, stored or sent.
   --help            this text
 
 More: $PAGE
@@ -50,6 +60,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --offline) [ $# -ge 2 ] || { usage; exit 2; }; OFFLINE="$2"; shift 2 ;;
     --no-report) WRITE_REPORT=0; shift ;;
+    --check-password) CHECKPW=1; shift ;;
     --help|-h) usage; exit 0 ;;
     *) usage; exit 2 ;;
   esac
@@ -78,6 +89,7 @@ warn() { out "  WARN  $*"; echo x >> "$WORK/warn"; }
 skip() { out "  skip  $*"; echo x >> "$WORK/skipped"; }
 more() { out "        $*"; }
 count() { wc -l < "$1" | tr -d ' '; }
+magic() { od -An -tx1 -N4 "$1" 2>/dev/null | tr -d ' \n'; }   # first four bytes in hex: 7f454c46 is a Linux program
 
 fetch() {  # fetch URL FILE
   if have curl; then curl -fsSL --max-time 90 -A "$UA" -o "$2" "$1"
@@ -85,33 +97,80 @@ fetch() {  # fetch URL FILE
   else return 3; fi
 }
 
-out "ACIDRIPP Threat Analysis Toolkit scanner $VERSION"
-out "Machine: $(uname -srm 2>/dev/null)   Started: $(date -u +%Y-%m-%dT%H:%M:%SZ)   Administrator rights: $([ $ROOT = 1 ] && echo yes || echo no)"
-
 # ---- the lists ---------------------------------------------------------------------------------------
 if [ -n "$OFFLINE" ]; then
   cp "$OFFLINE/indicators.tsv" "$WORK/ind.tsv" 2>/dev/null || { echo "No indicators.tsv in $OFFLINE" >&2; exit 1; }
   cp "$OFFLINE/addresses.txt" "$WORK/addr.raw" 2>/dev/null || : > "$WORK/addr.raw"
 else
   fetch "$BASE/feed/toolkit/indicators.tsv" "$WORK/ind.tsv" || { echo "Could not download the indicator list from $BASE (needs curl or wget and a connection). See --offline." >&2; exit 1; }
-  fetch "$BASE/feed/block/standard.plain" "$WORK/addr.raw" || : > "$WORK/addr.raw"
+  if [ "$CHECKPW" = 1 ]; then : > "$WORK/addr.raw"; else fetch "$BASE/feed/block/standard.plain" "$WORK/addr.raw" || : > "$WORK/addr.raw"; fi
 fi
 TAB="$(printf '\t')"
 grep -q "^generated$TAB" "$WORK/ind.tsv" || { echo "The indicator list is not in the expected form; stopping." >&2; exit 1; }
 field() { awk -F '\t' -v k="$1" '$1 == k' "$WORK/ind.tsv"; }
 field port    > "$WORK/ports";   field path  > "$WORK/paths";   field exploit > "$WORK/exploits"
 field sha256  > "$WORK/hashes";  field control > "$WORK/control"; field dropped > "$WORK/dropped"; field user > "$WORK/users"
+field pwhash  > "$WORK/pwh"
+PWN="$(awk -F '\t' '{print $3}' "$WORK/pwh" | sort -u | wc -l | tr -d ' ')"   # distinct passwords (one can be listed for several services)
+# Every WordPress or PHP site has these entry pages; lists built before 6 December 2026 still carry them.
+grep -v -E "^path$TAB/(wp-login\.php|index\.php|xmlrpc\.php|wp-cron\.php|\.gitignore)$TAB" "$WORK/paths" > "$WORK/paths.f"; mv "$WORK/paths.f" "$WORK/paths"
+PWSALT="$(awk -F '\t' '$1 == "pwsalt" {print $2; exit}' "$WORK/ind.tsv")"
+PWDIG="$(awk -F '\t' '$1 == "pwsalt" {print $3; exit}' "$WORK/ind.tsv")"
+case "$PWDIG" in [1-9]|[1-5][0-9]|6[0-4]) ;; *) PWDIG=10 ;; esac
 grep -v '^#' "$WORK/addr.raw" | awk 'NF {print $1}' | sort -u > "$WORK/addr"
 GENERATED="$(awk -F '\t' '$1 == "generated" {print $2}' "$WORK/ind.tsv")"
+HASHER=""; have sha256sum && HASHER="sha256sum"; [ -z "$HASHER" ] && have shasum && HASHER="shasum -a 256"
+[ -z "$HASHER" ] && have openssl && HASHER="openssl dgst -sha256 -r"
+
+# A password is compared by its hash only: the first PWDIG hex digits of SHA-256 over "<salt>:<password>".
+# printf is built into the shell, so the password never appears in the process list.
+pwhash() { printf '%s' "$PWSALT:$1" | $HASHER 2>/dev/null | cut -c1-"$PWDIG"; }
+pwfind() {  # hash -> "service (n addresses), ..." or nothing
+  awk -F '\t' -v h="$1" '$3 == h { s = s (s ? ", " : "") $2 " (" $4 " attacker addresses)" } END { if (s) print s }' "$WORK/pwh"
+}
+
+# ---- --check-password: passwords the user types, compared offline ------------------------------------
+if [ "$CHECKPW" = 1 ]; then
+  if [ ! -s "$WORK/pwh" ] || [ -z "$PWSALT" ]; then echo "The indicator list has no password list yet; try again later." >&2; exit 1; fi
+  [ -n "$HASHER" ] || { echo "Neither sha256sum, shasum nor openssl is installed, so passwords cannot be compared." >&2; exit 1; }
+  echo "ACIDRIPP Threat Analysis Toolkit $VERSION: password check against $PWN passwords attackers tried on our decoys (list of $GENERATED)."
+  echo "Type a password and press Enter. Nothing you type is shown, stored or sent. An empty line ends."
+  TTY=0; [ -t 0 ] && TTY=1
+  [ $TTY = 1 ] && trap 'stty echo 2>/dev/null; rm -rf "$WORK"; exit 130' INT TERM
+  while :; do
+    if [ $TTY = 1 ]; then printf 'Password: '; stty -echo 2>/dev/null; IFS= read -r PWIN || PWIN=""; stty echo 2>/dev/null; printf '\n'
+    else IFS= read -r PWIN || PWIN=""; fi
+    [ -n "$PWIN" ] || break
+    HIT="$(pwfind "$(pwhash "$PWIN")")"
+    if [ -n "$HIT" ]; then printf '  ON THE LIST  Attackers tried this password on our decoys: %s.\n               Do not use it for anything that can be reached from a network.\n' "$HIT"
+    else printf '  not listed   Not among the passwords attackers tried on our decoys. That says nothing about its strength.\n'; fi
+  done
+  PWIN=""
+  exit 0
+fi
+
+out "ACIDRIPP Threat Analysis Toolkit scanner $VERSION"
+out "Machine: $(uname -srm 2>/dev/null)   Started: $(date -u +%Y-%m-%dT%H:%M:%SZ)   Administrator rights: $([ $ROOT = 1 ] && echo yes || echo no)"
 out "Lists generated: $GENERATED   Attacker addresses: $(count "$WORK/addr")   Ports: $(count "$WORK/ports")   Web paths: $(count "$WORK/paths")   Exploits: $(count "$WORK/exploits")"
-out "Malware hashes: $(count "$WORK/hashes")   Malware servers: $(count "$WORK/control")   Dropped file names: $(count "$WORK/dropped")"
+out "Malware hashes: $(count "$WORK/hashes")   Malware servers: $(count "$WORK/control")   Dropped file names: $(count "$WORK/dropped")   Tried passwords (hashed): $PWN"
 
 # ---- 1. listening services ---------------------------------------------------------------------------
 head1 "1. Services listening for connections"
+proc_tcp() {  # Linux without ss or netstat: "state local remote" from /proc/net/tcp and tcp6 (state 0A is LISTEN)
+  cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '
+    function hex(s,  i, n) { n = 0; s = toupper(s); for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789ABCDEF", substr(s, i, 1)) - 1; return n }
+    function ip4(h) { return hex(substr(h, 7, 2)) "." hex(substr(h, 5, 2)) "." hex(substr(h, 3, 2)) "." hex(substr(h, 1, 2)) }
+    function addr(h) { if (length(h) == 8) return ip4(h); if (h ~ /^0+$/) return "::"; if (h == "00000000000000000000000001000000") return "::1"
+      if (substr(h, 1, 24) == "0000000000000000FFFF0000") return ip4(substr(h, 25, 8)); return "v6-" h }
+    $1 ~ /^[0-9]+:$/ { split($2, l, ":"); split($3, r, ":"); s = ($4 == "0A") ? "LISTEN" : ($4 == "01") ? "ESTAB" : ($4 == "02") ? "SYN-SENT" : "S" $4
+      print s, addr(l[1]) ":" hex(l[2]), addr(r[1]) ":" hex(r[2]) }'
+}
+NETREAD=1; have ss || have netstat || [ -r /proc/net/tcp ] || NETREAD=0
 listeners() {
   if have ss; then ss -H -lnt 2>/dev/null | awk '{print $4}'
   elif [ "$OS" = "Darwin" ]; then netstat -an -p tcp 2>/dev/null | awk '/LISTEN/ {print $4}'
   elif have netstat; then netstat -lnt 2>/dev/null | awk '/LISTEN/ {print $4}'
+  elif [ -r /proc/net/tcp ]; then proc_tcp | awk '$1 == "LISTEN" {print $2}'
   fi
 }
 listeners | awk '{
@@ -120,8 +179,9 @@ listeners | awk '{
     scope = (addr ~ /^127\./ || addr == "::1" || addr ~ /^::ffff:127\./ || addr == "localhost") ? "local" : "all"
     if (scope == "all" || !(port in s)) s[port] = scope
   } END { for (p in s) print p "\t" s[p] }' > "$WORK/listen"
+open_all() { awk -F '\t' -v p="$1" '$1 == p && $2 == "all" {f = 1} END {exit !f}' "$WORK/listen"; }
 if [ ! -s "$WORK/listen" ]; then
-  if have ss || have netstat; then ok "Nothing is listening for connections."; else skip "Neither ss nor netstat is installed, so listening services could not be read."; fi
+  if [ $NETREAD = 1 ]; then ok "Nothing is listening for connections."; else skip "Neither ss nor netstat is installed, so listening services could not be read."; fi
 else
   FOUND=0
   while IFS="$TAB" read -r _ port name exposure seen; do
@@ -136,9 +196,54 @@ else
       more "If it must be reachable, keep it updated and limit who can reach it."
     fi
   done < "$WORK/ports"
-  [ $FOUND = 1 ] || ok "None of the $(count "$WORK/ports") services attackers look for is listening for other machines."
+  # Ports our decoys recorded attacks on that are not in the list's service table (the exploit and playbook records).
+  # A port at 49152 or above can also be a program's temporary port, so it is only worth a look.
+  cat > "$WORK/extraports" <<'EOF'
+2323	Telnet on a second port	never
+9527	Telnet on camera and recorder firmware	never
+5358	Telnet on a third port	never
+3307	MySQL or MariaDB on a second port	never
+5005	Java debugger (JDWP)	never
+7547	Router remote management (TR-069)	never
+7574	Router remote management (TR-064)	never
+37215	Huawei router service (CVE-2017-17215)	never
+52869	Realtek router UPnP (CVE-2014-8361)	never
+8983	Apache Solr	never
+61613	ActiveMQ (STOMP)	never
+61616	ActiveMQ (OpenWire)	never
+7001	Oracle WebLogic	care
+10000	Webmin	care
+50000	SAP application server	care
+4433	VPN web sign-in	care
+5902	VNC	never
+5903	VNC	never
+5904	VNC	never
+5905	VNC	never
+5906	VNC	never
+5907	VNC	never
+5908	VNC	never
+5909	VNC	never
+5910	VNC	never
+EOF
+  while IFS="$TAB" read -r port name exposure; do
+    awk -F '\t' -v p="$port" '$2 == p {f = 1} END {exit !f}' "$WORK/ports" && continue
+    open_all "$port" || continue
+    FOUND=1
+    if [ "$exposure" = "never" ] && [ "$port" -lt 49152 ]; then
+      warn "Port $port ($name) accepts connections from other machines. Our decoys recorded attacks on this port."
+      more "This service should never be reachable from the internet. Close it, bind it to 127.0.0.1, or allow only your own addresses in the firewall."
+    else
+      look "Port $port ($name) accepts connections from other machines. Our decoys recorded attacks on this port."
+      more "Check which program holds it (ss -ltnp, or lsof -iTCP:$port -sTCP:LISTEN). If it must be reachable, keep it updated and limit who can reach it."
+    fi
+  done < "$WORK/extraports"
+  [ $FOUND = 1 ] || ok "None of the $(( $(count "$WORK/ports") + $(count "$WORK/extraports") )) services attackers look for is listening for other machines."
   info "$(awk -F '\t' '$2 == "all"' "$WORK/listen" | wc -l | tr -d ' ') ports in total accept connections from other machines, $(awk -F '\t' '$2 == "local"' "$WORK/listen" | wc -l | tr -d ' ') from this machine only."
   more "Whether the internet reaches them depends on your firewall or router; this check sees only the machine itself."
+  if awk -F '\t' '$1 == 2375 && $2 == "local" {f = 1} END {exit !f}' "$WORK/listen"; then
+    look "The Docker API without TLS (port 2375) is open on this machine itself. Through such an API attackers start their own containers; on our decoy they did it from the internet."
+    more "Any program on this machine can now control Docker. If you did not turn this on on purpose (Docker Desktop: 'Expose daemon on tcp://localhost:2375 without TLS'), turn it off."
+  fi
 fi
 if [ "$OS" = "Darwin" ] && [ -x /usr/libexec/ApplicationFirewall/socketfilterfw ]; then
   case "$(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate 2>/dev/null)" in
@@ -162,6 +267,14 @@ sshd_value() {  # the first value wins in sshd; included files usually come firs
   fi
   printf '%s' "$v"
 }
+account_open() {  # the account exists and can sign in with a shell
+  if [ "$OS" = "Darwin" ]; then
+    dscl . -read "/Users/$1" UserShell 2>/dev/null | grep -qv 'false\|nologin' && dscl . -read "/Users/$1" UserShell >/dev/null 2>&1
+  else
+    awk -F: -v n="$1" '$1 == n && $7 !~ /(nologin|false)$/ {f = 1} END {exit !f}' /etc/passwd 2>/dev/null
+  fi
+}
+PW="unknown"
 if [ "$SSH_LISTEN" = "0" ]; then
   ok "No SSH server accepts connections from other machines."
 elif [ ! -r /etc/ssh/sshd_config ]; then
@@ -176,13 +289,13 @@ else
     NAMES=""
     while IFS="$TAB" read -r _ name seen; do
       [ "$name" = "root" ] && continue
-      if [ "$OS" = "Darwin" ]; then
-        dscl . -read "/Users/$name" UserShell 2>/dev/null | grep -qv 'false\|nologin' && dscl . -read "/Users/$name" UserShell >/dev/null 2>&1 && NAMES="$NAMES $name"
-      else
-        awk -F: -v n="$name" '$1 == n && $7 !~ /(nologin|false)$/ {f = 1} END {exit !f}' /etc/passwd 2>/dev/null && NAMES="$NAMES $name"
-      fi
+      account_open "$name" && NAMES="$NAMES $name"
     done < "$WORK/users"
     [ -z "$NAMES" ] || { look "Accounts on this machine with names attackers try first:$NAMES"; more "With password sign-in on, these names are guessed all day. Make sure each has a long, unique password, or remove it."; }
+    if account_open pi; then
+      look "An account named 'pi' can sign in. The Raspberry Pi worm we caught signs in as pi with the factory password 'raspberry', locks the owner out and spreads from there."
+      more "Change the pi password now, or remove the account. sh acidripp-scan.sh --check-password tells you if a password is one attackers try."
+    fi
   else
     ok "SSH does not accept passwords."
   fi
@@ -210,9 +323,8 @@ fi
 
 # ---- 4. hashes ---------------------------------------------------------------------------------------
 head1 "4. Files in temporary folders, against captured malware"
-HASHER=""; have sha256sum && HASHER="sha256sum"; [ -z "$HASHER" ] && have shasum && HASHER="shasum -a 256"
 if [ ! -s "$WORK/hashes" ]; then info "The list has no malware hashes at the moment."
-elif [ -z "$HASHER" ]; then skip "Neither sha256sum nor shasum is installed, so files could not be compared."
+elif [ -z "$HASHER" ]; then skip "Neither sha256sum, shasum nor openssl is installed, so files could not be compared."
 else
   awk -F '\t' '{print $2}' "$WORK/hashes" > "$WORK/hashlist"
   : > "$WORK/files"
@@ -220,7 +332,7 @@ else
     [ -d "$d" ] && find "$d" -xdev -maxdepth 3 -type f -size -20000k 2>/dev/null | head -n 4000 >> "$WORK/files"
   done
   : > "$WORK/hashed"
-  while IFS= read -r f; do $HASHER "$f" 2>/dev/null >> "$WORK/hashed"; done < "$WORK/files"
+  while IFS= read -r f; do $HASHER "$f" 2>/dev/null | sed 's/ \*/  /' >> "$WORK/hashed"; done < "$WORK/files"
   if grep -F -f "$WORK/hashlist" "$WORK/hashed" > "$WORK/hashhits" 2>/dev/null && [ -s "$WORK/hashhits" ]; then
     while read -r h f; do
       warn "$f is a file our decoys captured from attackers (SHA-256 $h)."
@@ -234,14 +346,16 @@ fi
 
 # ---- 5. malware servers ------------------------------------------------------------------------------
 head1 "5. Servers captured malware takes orders from"
+conns() {  # "state remote-address" for every TCP connection that is not a listener
+  if have ss; then ss -H -tan 2>/dev/null | awk '$1 != "LISTEN" {print $1, $5}'
+  elif have netstat; then netstat -an 2>/dev/null | awk '/^tcp/ && !/LISTEN/ {print $6, $5}'
+  elif [ -r /proc/net/tcp ]; then proc_tcp | awk '$1 != "LISTEN" {print $1, $3}'
+  fi
+}
+conns | awk '{ a = $2; n = match(a, /[:.][0-9]+$/); if (!n) next; p = substr(a, n + 1); h = substr(a, 1, n - 1); gsub(/[\[\]]/, "", h); sub(/^::ffff:/, "", h); print $1 "\t" h "\t" p }' > "$WORK/conns"
 if [ ! -s "$WORK/control" ]; then info "The list has no malware servers at the moment."; else
   awk -F '\t' '{ v = $3; if ($2 == "ip:port") sub(/:[0-9]+$/, "", v); if ($2 == "url") { sub(/^[a-z]+:\/\//, "", v); sub(/[\/:].*$/, "", v) } print v }' "$WORK/control" | sort -u > "$WORK/needles"
-  peers() {
-    if have ss; then ss -H -tn 2>/dev/null | awk '$1 != "LISTEN" {print $5}'
-    elif have netstat; then netstat -an 2>/dev/null | awk '/^tcp/ && !/LISTEN/ {print $5}'
-    fi
-  }
-  peers | awk '{ a = $1; n = match(a, /[:.][0-9]+$/); if (n) a = substr(a, 1, n - 1); gsub(/[\[\]]/, "", a); print a }' | sort -u > "$WORK/peers"
+  awk -F '\t' '{print $2}' "$WORK/conns" | sort -u > "$WORK/peers"
   if grep -F -x -f "$WORK/needles" "$WORK/peers" > "$WORK/peerhits" 2>/dev/null && [ -s "$WORK/peerhits" ]; then
     while read -r p; do
       warn "This machine has an open connection with $p, a server our captured malware downloads from or takes orders from."
@@ -303,24 +417,38 @@ else
   else ok "$(count "$WORK/webdirs.u") web folders checked for $(count "$WORK/paths") files attackers ask for: none present."; fi
 fi
 
+# ---- the logs, read once for sections 7 and 10 -------------------------------------------------------
+IPRE='[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+|[0-9a-fA-F]*:[0-9a-fA-F:]+'
+: > "$WORK/auth"
+for f in /var/log/auth.log /var/log/auth.log.1 /var/log/secure /var/log/secure.1; do [ -r "$f" ] && tail -n 300000 "$f" >> "$WORK/auth" 2>/dev/null; done
+if [ ! -s "$WORK/auth" ] && have journalctl; then journalctl -u ssh -u sshd -u telnet -u inetd --since "-14 days" --no-pager 2>/dev/null | tail -n 300000 > "$WORK/auth"; fi
+: > "$WORK/accepted"; : > "$WORK/failed"; : > "$WORK/failcount"
+if [ -s "$WORK/auth" ]; then
+  grep -E 'Accepted (password|publickey|keyboard-interactive)' "$WORK/auth" | sed -E 's/.*Accepted ([^ ]+) for ([^ ]+) from ([^ ]+) .*/\3 \2 \1/' | sort -u > "$WORK/accepted"
+  grep -E 'Failed password|Invalid user|authentication failure|FAILED LOGIN|Connection closed by (authenticating|invalid) user' "$WORK/auth" \
+    | grep -oE " from ($IPRE)|rhost=($IPRE)|FROM '($IPRE)'" | sed -E "s/^ from //; s/^rhost=//; s/^FROM '//; s/'\$//" > "$WORK/failall"
+  sort -u "$WORK/failall" > "$WORK/failed"
+  sort "$WORK/failall" | uniq -c | sort -rn | awk '{print $2 "\t" $1}' > "$WORK/failcount"
+fi
+: > "$WORK/weblogs"; : > "$WORK/web"
+for f in /var/log/nginx/*access*.log /var/log/nginx/*access*.log.1 /var/log/apache2/*access*.log /var/log/apache2/*access*.log.1 /var/log/apache2/access_log \
+         /var/log/httpd/*access*log /usr/local/var/log/nginx/*access*.log /opt/homebrew/var/log/nginx/*access*.log /var/log/caddy/*.log; do
+  [ -r "$f" ] && echo "$f" >> "$WORK/weblogs"
+done
+[ -s "$WORK/weblogs" ] && head -n 30 "$WORK/weblogs" | while IFS= read -r f; do tail -n 300000 "$f" >> "$WORK/web" 2>/dev/null; done
+
 # ---- 7. logs -----------------------------------------------------------------------------------------
 head1 "7. This machine's logs, against the addresses that attacked us"
 if [ ! -s "$WORK/addr" ]; then skip "The address list could not be downloaded."; else
   # sign-ins
-  : > "$WORK/auth"
-  for f in /var/log/auth.log /var/log/auth.log.1 /var/log/secure /var/log/secure.1; do [ -r "$f" ] && tail -n 300000 "$f" >> "$WORK/auth" 2>/dev/null; done
-  if [ ! -s "$WORK/auth" ] && have journalctl; then journalctl -u ssh -u sshd --since "-14 days" --no-pager 2>/dev/null | tail -n 300000 > "$WORK/auth"; fi
   if [ -s "$WORK/auth" ]; then
-    IPRE='[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+|[0-9a-fA-F]*:[0-9a-fA-F:]+'
-    grep -E 'Accepted (password|publickey|keyboard-interactive)' "$WORK/auth" | sed -E 's/.* for ([^ ]+) from ([^ ]+) .*/\2 \1/' | sort -u > "$WORK/accepted"
-    grep -E 'Failed password|Invalid user|authentication failure|Connection closed by (authenticating|invalid) user' "$WORK/auth" | grep -oE " from ($IPRE)|rhost=($IPRE)" | sed -E 's/^ from //; s/^rhost=//' | sort -u > "$WORK/failed"
     awk 'NR == FNR {a[$1] = 1; next} ($1 in a)' "$WORK/addr" "$WORK/accepted" > "$WORK/acchits"
     if [ -s "$WORK/acchits" ]; then
-      while read -r ip user; do
+      while read -r ip user _; do
         warn "A sign-in over SSH SUCCEEDED from $ip as '$user'. That address attacked our decoys or servers."
       done < "$WORK/acchits"
       more "Unless that address is yours (a shared or reassigned address can be), treat the account as taken over: change its password and keys and review what it did."
-    else ok "No successful SSH sign-in from an address that attacked us ($(count "$WORK/accepted") successful sign-in sources read)."; fi
+    else ok "No successful SSH sign-in from an address that attacked us ($(awk '{print $1}' "$WORK/accepted" | sort -u | wc -l | tr -d ' ') successful sign-in sources read)."; fi
     N="$(grep -F -x -c -f "$WORK/addr" "$WORK/failed" 2>/dev/null || true)"
     info "${N:-0} of the addresses that attacked us also tried to sign in to this machine and failed ($(count "$WORK/failed") failing sources in the log)."
     [ "${N:-0}" = "0" ] || more "That is normal for an SSH server on the internet. It shows the same attackers reach you; keys instead of passwords keep them out."
@@ -329,14 +457,7 @@ if [ ! -s "$WORK/addr" ]; then skip "The address list could not be downloaded.";
   else skip "Sign-in logs cannot be read without administrator rights."; fi
 
   # web server logs
-  : > "$WORK/weblogs"
-  for f in /var/log/nginx/*access*.log /var/log/nginx/*access*.log.1 /var/log/apache2/*access*.log /var/log/apache2/*access*.log.1 /var/log/apache2/access_log \
-           /var/log/httpd/*access*log /usr/local/var/log/nginx/*access*.log /opt/homebrew/var/log/nginx/*access*.log /var/log/caddy/*.log; do
-    [ -r "$f" ] && echo "$f" >> "$WORK/weblogs"
-  done
   if [ -s "$WORK/weblogs" ]; then
-    : > "$WORK/web"
-    head -n 30 "$WORK/weblogs" | while IFS= read -r f; do tail -n 300000 "$f" >> "$WORK/web" 2>/dev/null; done
     awk '{print $1}' "$WORK/web" | sort -u > "$WORK/webips"
     N="$(grep -F -x -c -f "$WORK/addr" "$WORK/webips" 2>/dev/null || true)"
     info "${N:-0} of the addresses that attacked us also visited this web server ($(count "$WORK/web") log lines, $(count "$WORK/webips") visitor addresses)."
@@ -366,6 +487,478 @@ if [ ! -s "$WORK/addr" ]; then skip "The address list could not be downloaded.";
     [ $FOUND = 1 ] || ok "None of the $(count "$WORK/exploits") exploit patterns we watch for appears in the web log."
   elif [ $ROOT = 1 ]; then info "No web server log found in the usual places."
   else info "No readable web server log found (they often need administrator rights)."; fi
+fi
+
+# ---- 8. signs left by the families we caught ----------------------------------------------------------
+head1 "8. Signs the malware we caught leaves on a machine"
+SIGNS_BEFORE="$(( $(count "$WORK/warn") + $(count "$WORK/look") ))"
+# Files: fixed names from the families in our malware papers, in the folders their installers write to.
+# A program or script under such a name is a strong sign; an empty or other file is what their write tests leave.
+cat > "$WORK/famfiles" <<'EOF'
+.i	Hajime (its bot file)
+.s	Hajime (its loader) or the Raspberry Pi worm
+.telnetd	Hajime (its copy on routers)
+.d	the typed loaders and the HISILICON silent loader
+.f	the HISILICON silent loader (the bot it fetches, started as '.f telnet')
+.fxcat	the cozykoala typed loader (write test)
+.rrfxd	cozykoala (its bot file)
+.b	the PBOC group (write test)
+.k	the PBOC group (its script that kills other programs)
+.ptmx	the dvrHelper / jkl bot installer (write test)
+dvrHelper	the dvrHelper / jkl bot, the Mirai fork that reads its servers from Ethereum names
+tbot	the dvrHelper / jkl bot installer
+tftp.sh	the dvrHelper / jkl bot downloader
+.none	the Hide and Seek installer (write test)
+con	the Hide and Seek peer-to-peer bot
+Mozi.m	Mozi
+Mozi.a	Mozi
+Netlink.m	Mozi
+gpon80	Mozi (GPON router exploit)
+huawei	Mozi (Huawei router exploit)
+.oxy	the Huawei router exploit we recorded on 4 December
+.sp	the "spider" bot
+liblx.so	the DNS-steered bot
+exp.so	the Redis rogue-server attack
+dumpcap	cozykoala (it renames itself after a network tool)
+XKJDSA	cozykoala (its download script)
+PRTQWE	cozykoala (its download script)
+AFGHTY	cozykoala (its download script)
+NVBXUE	cozykoala (its download script)
+WLOPKJ	cozykoala (its download script)
+DFGJHS	cozykoala (its download script)
+SDVXCV	cozykoala (its download script)
+EOF
+awk -F '\t' '{print $2}' "$WORK/dropped" > "$WORK/droppedpaths"
+famfile() {  # path family: report one file
+  grep -q -x -F -e "$1" "$WORK/droppedpaths" 2>/dev/null && return   # already reported in section 3
+  case "$(magic "$1")" in
+    7f454c46*) warn "$1 is a program, under a name $2 uses."; more "$(ls -ld "$1" 2>/dev/null)"; more "Do not run it. Disconnect the machine from the network and treat it as broken into." ;;
+    2321*) warn "$1 is a script, under a name $2 uses."; more "$(ls -ld "$1" 2>/dev/null)"; more "Read it before anything else; if you did not write it, treat the machine as broken into." ;;
+    *) look "$1 exists. $2 leaves a file with this name."; more "$(ls -ld "$1" 2>/dev/null)"; more "If you do not know what made it, check its date against your sign-in log." ;;
+  esac
+}
+for d in /tmp /var/tmp /dev/shm /dev /mnt /var/run /run /var /data/local/tmp; do
+  [ -d "$d" ] || continue
+  while IFS="$TAB" read -r n fam; do
+    [ -f "$d/$n" ] && famfile "$d/$n" "$fam"
+  done < "$WORK/famfiles"
+  for f in "$d"/jkl*; do [ -f "$f" ] && famfile "$f" "the dvrHelper / jkl bot (download names jklarm, jklmips and so on)"; done
+done
+# The Mirai fork that reads its servers from Ethereum names keeps them in /tmp/.rsv-<8 hex>, 128 bytes, HSCR at byte 16.
+for f in /tmp/.rsv-* /var/tmp/.rsv-* /dev/shm/.rsv-*; do
+  [ -f "$f" ] || continue
+  m="$(od -An -c -j16 -N4 "$f" 2>/dev/null | tr -d ' \n')"
+  if [ "$m" = "HSCR" ] || [ "$m" = "RCSH" ]; then
+    warn "$f is the server cache of the Mirai fork that reads its servers from Ethereum names (marker $m at byte 16)."
+    more "The file holds the real addresses of its servers: keep a copy for whoever investigates, then restart the device and change its passwords."
+  else look "$f has the name the Ethereum-name Mirai fork gives its server cache, without its marker."; fi
+done
+[ -e "/tmp/.  " ] && warn "/tmp/'.  ' (a dot and two spaces) exists: the Ethereum-name Mirai fork renames its own file to this before deleting it."
+for f in /dev/shm/.jmhxxkxjqweqweqg /tmp/.shj_*; do
+  [ -e "$f" ] && { warn "$f exists: ezo, the Perl IRC back door from the Zimbra attack, keeps its work here."; more "Read the system log lines tagged [kworker/2:51S] before cleaning up: they list every command its operators ran."; }
+done
+for f in /opt/.r /tmp/public.pem; do [ -e "$f" ] && look "$f exists. The Raspberry Pi worm writes its victim list to /opt/.r and its order key to /tmp/public.pem."; done
+for f in /mnt/rwdir/.telnetd /flash/bin/.telnetd /flash/etc/rc.d/run.d/S99telnetd /etc/rc.d/run.d/S99telnetd; do
+  [ -e "$f" ] && warn "$f exists: Hajime keeps its copy and its start script here on routers, so it survives a restart."
+done
+for f in /data/.hg /data/data/com.android.shell/.hg_apk /data/local/tmp/ufo.apk /data/local/tmp/tv.apk /data/local/tmp/bdat; do
+  [ -e "$f" ] && warn "$f exists: the Hagaseca worm or the ADB miner, both of which arrived through Android network debugging on our decoys."
+done
+
+# Processes. Linux: /proc. A real kernel thread has no program file and no command line.
+KTHREAD='^(kworker|ksoftirqd|kthreadd|kswapd|ksmd|migration/|rcu_|kblockd|khugepaged|kdevtmpfs|jbd2/|kcompactd|kauditd|khungtaskd|oom_reaper|writeback|kintegrityd|irq/|cpuhp/)'
+: > "$WORK/procfind"; NOEXE=0; UPDATED=""; DOCKTCP=0
+if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
+  for p in /proc/[0-9]*; do
+    [ -r "$p/comm" ] || continue
+    pid="${p#/proc/}"
+    comm="$(cat "$p/comm" 2>/dev/null)" || continue
+    cmd="$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)"
+    ppid="$(sed 's/.*) //' "$p/stat" 2>/dev/null | awk '{print $2}')"
+    if [ -z "$cmd" ] && { [ "$pid" = 2 ] || [ "$ppid" = 2 ]; }; then continue; fi   # a kernel thread
+    exe="$(readlink "$p/exe" 2>/dev/null || true)"
+    [ -n "$exe" ] || NOEXE=$((NOEXE + 1))
+    case "$comm" in
+      "["*) echo "W	Process $pid is named '$comm'. Real kernel threads are never named with brackets; ezo, the Perl IRC back door, hides this way.	$exe" >> "$WORK/procfind"; continue ;;
+    esac
+    if [ -z "$(printf '%s' "$comm" | tr -d ' ')" ]; then
+      echo "W	Process $pid has a blank name. The Ethereum-name Mirai fork blanks its name this way.	$exe" >> "$WORK/procfind"; continue
+    fi
+    if printf '%s' "$comm" | grep -qE "$KTHREAD"; then
+      echo "W	Process $pid is named '$comm' like a kernel thread, but it is an ordinary program. ezo and ksmd hide this way.	$exe" >> "$WORK/procfind"; continue
+    fi
+    case "$comm" in dockerd) case "$cmd" in *tcp://*) DOCKTCP=1 ;; esac ;; esac
+    [ -n "$exe" ] || continue
+    path="${exe% (deleted)}"
+    case "$path" in
+      /tmp/.mount_*|/run/current-system/*|/run/wrappers/*|/run/booted-system/*) continue ;;   # AppImage and NixOS: ordinary
+    esac
+    case "$path" in
+      /tmp/*|/var/tmp/*|/dev/shm/*|/dev/*|/mnt/*|/run/*|/var/run/*|/data/local/tmp/*)
+        echo "W	Process $pid ($comm) runs a program from $path, a folder malware writes to. The families we caught all run from such folders.	$exe" >> "$WORK/procfind"; continue ;;
+      /memfd:*)
+        echo "L	Process $pid ($comm) runs a program that exists only in memory. Container tools do this for a moment; malware does it to leave no file.	$exe" >> "$WORK/procfind"; continue ;;
+    esac
+    case "${path##*/}" in
+      .*) echo "W	Process $pid ($comm) runs a program with a hidden name, $path.	$exe" >> "$WORK/procfind"; continue ;;
+    esac
+    case "$exe" in *" (deleted)") UPDATED="$UPDATED $comm" ;; esac
+  done
+  if [ -s "$WORK/procfind" ]; then
+    while IFS="$TAB" read -r lvl text exe; do
+      if [ "$lvl" = W ]; then warn "$text"; else look "$text"; fi
+      [ -n "$exe" ] && more "Program file: $exe"
+    done < "$WORK/procfind"
+    more "See it with: ls -l /proc/<number>/exe; cat /proc/<number>/cmdline. A copy of a running program whose file is gone can be saved from /proc/<number>/exe for analysis."
+  else ok "No process hides as a kernel thread, has a blank name or runs from a temporary or hidden file."; fi
+  [ -z "$UPDATED" ] || info "Programs still running from a file that was replaced, usually by an update (restart them):$(printf '%s\n' $UPDATED | sort -u | head -n 8 | tr '\n' ' ' | sed 's/^/ /')"
+  [ "$NOEXE" -gt 0 ] && [ $ROOT = 0 ] && more "Without administrator rights the program files of $NOEXE processes of other users could not be read."
+  # cozykoala tried to hide its process by mounting /proc/1 over its own /proc entry.
+  if [ -r /proc/mounts ] && awk '$2 ~ /^\/proc\/[0-9]+$/ {f = 1} END {exit !f}' /proc/mounts; then
+    warn "Something is mounted over a process entry in /proc: $(awk '$2 ~ /^\/proc\/[0-9]+$/ {printf "%s ", $2}' /proc/mounts)"
+    more "That hides a process from ps and top. cozykoala tried exactly this in our lab. Find what is hidden with: cat /proc/mounts"
+  fi
+elif [ "$OS" = "Darwin" ]; then
+  ps -axo pid=,comm= 2>/dev/null | awk '{p = $1; $1 = ""; sub(/^ +/, ""); print p "\t" $0}' | while IFS="$TAB" read -r pid path; do
+    case "$path" in
+      /tmp/*|/private/tmp/*|/var/tmp/*|/private/var/tmp/*|/Users/Shared/*) look "Process $pid runs a program from a shared temporary folder: $path"; continue ;;
+    esac
+    case "${path##*/}" in .*) look "Process $pid runs a program with a hidden name: $path" ;; esac
+  done
+fi
+[ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ] || ok "None of the file names, process tricks or mounts of the families we caught is present."
+
+# Connections: control ports and spreading.
+SIGNS_BEFORE="$(( $(count "$WORK/warn") + $(count "$WORK/look") ))"
+if [ -s "$WORK/conns" ]; then
+  awk -F '\t' '$3 ~ /^(38242|40053|41409|43659|45909)$/ {print $2 ":" $3}' "$WORK/conns" | sort -u | while read -r c; do
+    warn "Connection to $c. The Ethereum-name Mirai fork takes orders on exactly these five ports (38242, 40053, 41409, 43659, 45909)."
+    more "Find the program with ss -tnp or lsof -i, keep a copy of it, and disconnect the machine."
+  done
+  awk -F '\t' '$3 ~ /^(2345|2111|4545|9556|48180)$/ {print $2 ":" $3}' "$WORK/conns" | sort -u | while read -r c; do
+    look "Connection to $c. Malware we caught uses this port: 2345 the HISILICON silent loader, 2111 and 4545 the Ethereum-name Mirai fork, 9556 the Redis rogue server, 48180 the spider bot."
+  done
+  awk -F '\t' '$3 == 6667 {print $2}' "$WORK/conns" | sort -u | while read -r c; do
+    look "Connection to $c on port 6667 (IRC). The Raspberry Pi worm takes orders over IRC on this port. If you do not use an IRC client, find the program."
+  done
+  for sp in "23 2323 9527:10:Telnet:Mirai, Hajime and Hide and Seek bots look for new victims this way" "5555:10:Android debugging (ADB):the Hagaseca worm and the ADB miner spread this way" "22:60:SSH:ksmd and the Raspberry Pi worm guess SSH passwords this way"; do
+    ports="${sp%%:*}"; rest="${sp#*:}"; min="${rest%%:*}"; rest="${rest#*:}"; svc="${rest%%:*}"; why="${rest#*:}"
+    n="$(awk -F '\t' -v ps=" $ports " 'index(ps, " " $3 " ") {print $2}' "$WORK/conns" | sort -u | wc -l | tr -d ' ')"
+    if [ "$n" -ge "$min" ]; then
+      if [ "$svc" = "SSH" ]; then look "This machine has connections to $n different addresses on the $svc port. $why."
+      else warn "This machine has connections to $n different addresses on the $svc port. $why."; fi
+      more "If no program of yours does that, find it with ss -tnp or lsof -i and disconnect the machine."
+    fi
+  done
+fi
+if awk -F '\t' '$1 == 39148' "$WORK/listen" | grep -q .; then
+  warn "Port 39148 is listening. The Ethereum-name Mirai fork listens on this port, on the machine itself only, so a second copy can tell the first to stop."
+  more "Find the program with ss -ltnp or lsof -iTCP:39148 -sTCP:LISTEN."
+fi
+[ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ] || ok "No connection on the control or spreading ports of the families we caught."
+
+# Start-up and timer entries, keys and firewall rules the families write.
+SIGNS_BEFORE="$(( $(count "$WORK/warn") + $(count "$WORK/look") ))"
+: > "$WORK/cronfiles"
+for f in /etc/crontab /etc/cron.d/* /var/spool/cron/* /var/spool/cron/crontabs/* /etc/cron.hourly/* /etc/cron.daily/*; do [ -f "$f" ] && [ -r "$f" ] && echo "$f" >> "$WORK/cronfiles"; done
+while IFS= read -r f; do
+  if grep -q -a 'REDIS0' "$f" 2>/dev/null; then
+    warn "$f contains a Redis database dump. That is how the Redis attack on our decoy plants a timer: it saves its database over the timer file."
+    more "Read the lines in it that start with a time, remove the file, set a Redis password and bind Redis to 127.0.0.1."
+  elif grep -q -E 'cd1 -fsSL|wd1 -q|/dev/tcp/|exec 6<>' "$f" 2>/dev/null; then
+    warn "$f holds a timer line of the kind the Redis attacks on our decoy write (a renamed curl or wget, or a raw /dev/tcp download)."
+  elif grep -v '^[[:space:]]*#' "$f" 2>/dev/null | grep -q -E '(curl|wget)[^|#]*\|[[:space:]]*(ba)?sh'; then
+    look "$f downloads something and runs it on a timer (curl or wget piped into a shell). Make sure you wrote that line."
+  fi
+done < "$WORK/cronfiles"
+[ $ROOT = 1 ] || [ -r /var/spool/cron/crontabs ] || [ ! -d /var/spool/cron ] || more "Without administrator rights the users' timer files could not be read."
+if [ -r /etc/rc.local ]; then
+  grep -v '^[[:space:]]*#' /etc/rc.local | grep -o -E '/opt/[A-Za-z]{8}([[:space:]]|$)|(/tmp|/dev/shm|/var/tmp)/[^[:space:];&|]+' | sed 's/[[:space:]]*$//' | sort -u | while IFS= read -r f; do
+    if [ -f "$f" ] && grep -q -E 'biret|IRC hi|deutschland-zahlung|public\.pem' "$f" 2>/dev/null; then
+      warn "/etc/rc.local starts $f, which is the Raspberry Pi worm (it names its IRC channel or its order key)."
+      more "Reinstall the device: the worm also changed the pi password and added its author's SSH key."
+    else
+      look "/etc/rc.local starts $f. The Raspberry Pi worm starts itself from /opt under an eight-letter random name; other malware from temporary folders. Make sure it is yours."
+    fi
+  done
+fi
+for f in /etc/systemd/system/*.service /etc/systemd/system/*/*.service /lib/systemd/system/*.service; do
+  [ -f "$f" ] || continue
+  grep -q -E '^[[:space:]]*Exec(Start|StartPre)=[-@+!]*(/tmp/|/var/tmp/|/dev/shm/)' "$f" 2>/dev/null && warn "$f starts a program from a temporary folder at every boot."
+done
+for f in /root/.ssh/authorized_keys /root/.ssh/authorized_keys2 /home/*/.ssh/authorized_keys /home/*/.ssh/authorized_keys2 "$HOME/.ssh/authorized_keys"; do
+  [ -r "$f" ] && echo "$f"
+done | sort -u | while IFS= read -r f; do
+  grep -q -F 'AAAAB3NzaC1yc2EAAAADAQABAAABAQCl0kIN33IJ' "$f" && warn "$f holds the SSH key of the Raspberry Pi worm's author. Whoever has that key can sign in."
+done
+if [ -r /etc/hosts ] && grep -q -F 'bins.deutschland-zahlung.eu' /etc/hosts; then
+  look "/etc/hosts blocks bins.deutschland-zahlung.eu. The Raspberry Pi worm writes this line; a downloaded block list can hold it too."
+fi
+if [ -r /etc/shadow ] && grep -q -F '$6$vGkGPKUr$heqvOhUzvbQ66Nb0JGCijh' /etc/shadow; then   # compared with the published value only; nothing is read out
+  warn "An account's password was set by the Raspberry Pi worm (its known password hash is in /etc/shadow). The owner is locked out of that account."
+  more "Reinstall the device; the worm also added its author's key and starts itself at boot."
+fi
+if [ $ROOT = 1 ]; then
+  RULES="$( (iptables -S; ip6tables -S; nft list ruleset) 2>/dev/null)"
+  if printf '%s\n' "$RULES" | grep -q -E -- '--dport 7547 .*-j DROP|dport 7547 .*drop' && printf '%s\n' "$RULES" | grep -q -E -- '--dport 5358 .*-j DROP|dport 5358 .*drop'; then
+    warn "The firewall drops ports 7547 and 5358. Hajime adds exactly these rules (with 23 and 5555) to keep rival bots and the provider out."
+    more "Restart the device, then change its Telnet password and turn Telnet off; on MikroTik routers also delete /flash/etc/rc.d/run.d/S99telnetd."
+  fi
+fi
+if have getprop; then   # Android
+  for k in service.adb.tcp.port persist.adb.tcp.port; do
+    v="$(getprop "$k" 2>/dev/null)"
+    case "$v" in ""|0|-1) ;; *) warn "Android debugging over the network is on (port $v). The Hagaseca worm and the ADB miner installed themselves through it on our decoys."; more "Turn off network debugging in the developer options, or run: setprop $k -1 (as root)." ;; esac
+  done
+  if have pm; then
+    pm list packages 2>/dev/null | grep -E 'com\.hagaseca|com\.ufo\.miner' | while read -r p; do warn "Android app ${p#package:} is installed: the Hagaseca worm or the ADB miner we caught."; done
+    pm list packages 2>/dev/null | grep -q -x 'package:com.google.home.tv' && look "An app named com.google.home.tv is installed. The ADB miner we caught on 6 December disguises itself under this name."
+  fi
+fi
+[ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ] || ok "No start-up entry, key, firewall rule or Android setting of the families we caught."
+
+# ---- 9. settings attacks rely on ---------------------------------------------------------------------
+head1 "9. Settings the attacks we recorded rely on"
+SIGNS_BEFORE="$(( $(count "$WORK/warn") + $(count "$WORK/look") ))"
+# Redis: the cron and rogue-server attacks need a Redis that answers without a password.
+for f in /etc/redis/*.conf /etc/redis.conf /usr/local/etc/redis.conf /opt/homebrew/etc/redis.conf; do
+  [ -r "$f" ] || continue
+  grep -q -E '^[[:space:]]*requirepass[[:space:]]+[^[:space:]]' "$f" && continue
+  grep -q -E '^[[:space:]]*aclfile[[:space:]]' "$f" && continue
+  if open_all 6379; then
+    warn "Redis ($f) has no password and accepts connections from other machines. On our decoy attackers used such a Redis to plant timers and load their own module."
+    more "Set requirepass, bind Redis to 127.0.0.1, and never let port 6379 face the internet."
+  elif grep -q -E '^[[:space:]]*protected-mode[[:space:]]+no' "$f"; then
+    look "Redis ($f) has no password and protected mode is off. It is safe only while it listens on 127.0.0.1."
+  fi
+done
+# PostgreSQL: 'trust' lets anyone in without a password.
+for f in /etc/postgresql/*/main/pg_hba.conf /var/lib/pgsql/data/pg_hba.conf /var/lib/pgsql/*/data/pg_hba.conf /var/lib/postgresql/data/pg_hba.conf /usr/local/var/postgres*/pg_hba.conf /opt/homebrew/var/postgres*/pg_hba.conf; do
+  [ -r "$f" ] || continue
+  TRUST="$(awk '!/^[ \t]*#/ && $1 ~ /^host/ && / trust([ \t]|$)/ && $4 !~ /^(127\.|::1|localhost)/ {print $4}' "$f" | sort -u | tr '\n' ' ')"
+  case " $TRUST" in
+    "") ;;
+    *" all "*|*" 0.0.0.0/0 "*|*" ::/0 "*|*" 0.0.0.0 "*)
+      warn "$f lets connections from any address in without a password (method trust). On our decoy attackers browsed every table of a PostgreSQL they could reach."
+      more "Use scram-sha-256 for every host line, and keep port 5432 off the internet." ;;
+    *) look "$f lets connections from $TRUST in without a password (method trust). Anyone on those networks can sign in as any user." ;;
+  esac
+done
+# MySQL: skip-grant-tables switches every password off.
+for f in /etc/mysql/*.cnf /etc/mysql/conf.d/*.cnf /etc/mysql/mysql.conf.d/*.cnf /etc/mysql/mariadb.conf.d/*.cnf /etc/my.cnf /etc/my.cnf.d/*.cnf /usr/local/etc/my.cnf /opt/homebrew/etc/my.cnf; do
+  [ -r "$f" ] && grep -q -E '^[[:space:]]*skip[-_]grant[-_]tables' "$f" && {
+    warn "$f has skip-grant-tables: MySQL lets anyone in as root without a password. The ransom bot on our decoy wiped databases reached that way."
+    more "Remove the line and restart MySQL."; }
+done
+# Docker: an API on TCP without TLS.
+if [ "$DOCKTCP" = 1 ] || { [ -r /etc/docker/daemon.json ] && grep -q 'tcp://' /etc/docker/daemon.json && ! grep -q '"tlsverify"[[:space:]]*:[[:space:]]*true' /etc/docker/daemon.json; }; then
+  if open_all 2375; then :   # already a WARN in section 1
+  else look "Docker is set to answer on a TCP address. Without TLS anyone who reaches it controls the machine; on our decoy attackers started their own containers this way."; fi
+fi
+# Screen sharing: the classic VNC password is cut at 8 characters and was guessed about a million times in 30 hours on our decoy.
+if [ -f /Library/Preferences/com.apple.VNCSettings.txt ]; then
+  look "Screen Sharing has a classic VNC password set ('VNC viewers may control screen with password'). That password is cut at 8 characters, and a fleet of 53 servers guessed such passwords about a million times in 30 hours on our decoy."
+  more "Turn that option off and use Screen Sharing with your macOS account, through a VPN."
+fi
+for f in /root/.vnc/passwd /home/*/.vnc/passwd "$HOME/.vnc/passwd"; do
+  [ -f "$f" ] || continue
+  for p in 5900 5901 5902 5903 5904 5905; do open_all "$p" && { look "$f is a classic VNC password (cut at 8 characters) and a VNC port accepts connections from other machines."; more "Reach VNC only through a VPN or an SSH tunnel; a fleet guessed such passwords about a million times in 30 hours on our decoy."; break; }; done
+done
+# WordPress: the back-door plugin uploaded on 6 December and the password guessing through xmlrpc.php.
+: > "$WORK/wproots"
+while IFS= read -r d; do [ -f "$d/wp-config.php" ] && [ -d "$d/wp-content" ] && echo "$d" >> "$WORK/wproots"; done < "$WORK/webdirs.u"
+while IFS= read -r r; do
+  for sub in plugins mu-plugins themes; do
+    [ -d "$r/wp-content/$sub" ] || continue
+    find "$r/wp-content/$sub" -type f -name '*.php' -size -400k -exec grep -l -F 'haxcash' {} + 2>/dev/null | head -n 20 | while IFS= read -r f; do
+      warn "$f fetches code from haxcash.xyz: the back door in the WordPress plugin uploaded to our decoy on 6 December."
+      more "Delete the plugin, change every WordPress password, and look for other files added that day."
+    done
+    find "$r/wp-content/$sub" -type f \( -name 'elex-discount-rules.php' -o -name 'elex-language-styles.php' \) 2>/dev/null | head -n 10 | while IFS= read -r f; do
+      warn "$f is one of the two loader files added to a copy of the ELEX discount plugin uploaded to our decoy. The real plugin has no such file."
+    done
+    find "$r/wp-content/$sub" -type f -path '*/language*/*.php' -size -4k -exec grep -l -E 'eval[[:space:]]*\(' {} + 2>/dev/null | head -n 20 | while IFS= read -r f; do
+      grep -q -E 'curl_exec|file_get_contents[[:space:]]*\([[:space:]]*.https?:' "$f" && look "$f is a small file in a language folder that downloads code and runs it, like the loaders in the back-door plugin we caught. Language folders normally hold translations only."
+    done
+  done
+  info "WordPress found in $r. Attackers guessed the admin password through wp-login.php and xmlrpc.php on our decoy (admin/admin, the site name), then published posts or uploaded a plugin."
+  more "Use a long unique admin password and two-step sign-in; sh acidripp-scan.sh --check-password tells you if a password is one they try."
+done < "$WORK/wproots"
+[ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ] || ok "No Redis, PostgreSQL, MySQL, Docker, screen sharing or WordPress setting of the kind these attacks need."
+
+# ---- 10. traces of the attacks in the logs -----------------------------------------------------------
+head1 "10. Traces of the attacks we recorded in this machine's logs"
+SIGNS_BEFORE="$(( $(count "$WORK/warn") + $(count "$WORK/look") ))"
+if [ -s "$WORK/auth" ]; then
+  WAVE="$(awk -F '\t' '$2 >= 10' "$WORK/failcount" | wc -l | tr -d ' ')"
+  if [ "$WAVE" -gt 0 ]; then
+    TOP="$(awk -F '\t' '$2 >= 10' "$WORK/failcount" | head -n 5 | awk -F '\t' '{printf "%s%s (%s)", (NR > 1 ? ", " : ""), $1, $2}')"
+    if [ "$PW" = "no" ]; then info "$WAVE addresses failed to sign in 10 times or more (password guessing). Most: $TOP. Harmless while SSH takes keys only."
+    else look "$WAVE addresses failed to sign in 10 times or more: password guessing, as on our decoys. Most: $TOP."; more "Use keys instead of passwords, or a tool such as fail2ban; our firewall feed blocks the known guessers."; fi
+  fi
+  # A password sign-in that worked from an address that had failed again and again first.
+  [ -s "$WORK/failcount" ] && awk 'NR == FNR {f[$1] = $2; next} ($3 ~ /^(password|keyboard-interactive)/) && (f[$1] >= 5) {print $1 "\t" $2 "\t" f[$1]}' FS='\t' "$WORK/failcount" FS=' ' "$WORK/accepted" | sort -u | while IFS="$TAB" read -r ip user n; do
+    warn "A password sign-in as '$user' SUCCEEDED from $ip after $n failed tries from the same address. That is what a guessed password looks like."
+    more "Unless that was you mistyping, change that account's password, check its authorized_keys and what it ran (last, journalctl), and think about keys only."
+  done
+fi
+# ezo writes every order it runs to the system log under a fake kernel-thread name.
+EZO='\[kworker/[0-9]+:[0-9]+S\]|\[IRCIN\]|Bot background pornit'
+N=0
+for f in /var/log/syslog /var/log/syslog.1 /var/log/messages /var/log/messages.1 /var/log/user.log /var/log/zimbra.log; do
+  [ -r "$f" ] && N=$((N + $(grep -c -E "$EZO" "$f" 2>/dev/null || echo 0)))
+done
+if [ "$N" = 0 ] && [ ! -r /var/log/syslog ] && [ ! -r /var/log/messages ] && have journalctl; then N="$(journalctl --since "-14 days" --no-pager 2>/dev/null | grep -c -E "$EZO" || true)"; fi
+[ "${N:-0}" -gt 0 ] 2>/dev/null && { warn "$N system log lines carry the tags of ezo, the Perl IRC back door ([kworker/..S], [IRCIN], 'Bot background pornit')."; more "Read them before cleaning up: they list every command its operators ran on this machine. Then treat the machine as broken into."; }
+# Web requests: the exploit and probe paths our decoys recorded that the server's exploit list does not carry.
+if [ -s "$WORK/web" ]; then
+  cat > "$WORK/webfam" <<'EOF'
+CVE-2017-17215	Huawei HG532 router	/ctrlt/DeviceUpgrade_1
+CVE-2018-10561	GPON router	/GponForm/diag_Form
+EDB-25978	Netgear DGN1000 router	/setup\.cgi\?next_file=
+D-Link-UPnP	D-Link router UPnP	/soap\.cgi\?service=WANIPConn1
+CVE-2016-10372	Eir D1000 router (TR-064)	/UD/act\?1
+DVR-language	CCTV recorder 'language' injection	/language/[A-Za-z]+(\$|%24)(\{|%7[Bb])IFS
+Mozi	Mozi bot download	Mozi\.[am7]
+Boa-formSysCmd	Realtek Boa router panel (dvrHelper / jkl bot)	/boaform/admin/form
+spider-webapi	router API injection of the spider bot	/cgi-bin/webapi
+CVE-2019-17558	Apache Solr template injection	/solr/[^ ]*/(config|select\?[^ ]*v\.template)
+CVE-2020-14882	Oracle WebLogic console	console\.portal|%252e%252e%252fconsole
+CVE-2019-15107	Webmin	/password_change\.cgi
+OpenWebUI-signup	Open WebUI first-account takeover	/api/v1/auths/signup
+CVE-2026-78003	Mailgun for WordPress	admin-ajax\.php\?action=add_list
+CVE-2021-36260	Hikvision camera	/SDK/webLanguage
+CVE-2025-31324	SAP Visual Composer upload	/developmentserver/metadatauploader
+CVE-2022-22947	Spring Cloud Gateway	/actuator/gateway/routes
+Docker-API	Docker Engine API	/v1\.[0-9]+/containers/[^ ]*/(exec|archive|start)
+traversal	path traversal to system files	(\.\./|\.\.%2[Ff]|%2[Ee]%2[Ee]%2[Ff])[^ ]*(etc/passwd|win\.ini)
+web-shells	web shells left by other intruders	/(alfa|0x|7|chosen|bless241|this_is_a_new_hello_world)\.php
+EOF
+  awk -F '\t' '{print $2}' "$WORK/exploits" | sort -u > "$WORK/srvcves"
+  while IFS="$TAB" read -r id what pattern; do
+    grep -q -x -F -e "$id" "$WORK/srvcves" && continue   # the server's list already covers it (section 7)
+    total="$(grep -c -E -e "$pattern" "$WORK/web" 2>/dev/null || true)"
+    [ "${total:-0}" -gt 0 ] 2>/dev/null || continue
+    good="$(grep -E -e "$pattern" "$WORK/web" 2>/dev/null | awk '$9 ~ /^2/' | wc -l | tr -d ' ')"
+    if [ "$good" -gt 0 ]; then
+      warn "$id ($what): $total requests in the log, $good answered with success."
+      more "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm."
+    else look "$id ($what): $total requests in the log, none answered with success. Our decoys recorded the same requests."; fi
+  done < "$WORK/webfam"
+  # WordPress: many failed sign-ins (200) then one that worked (302) from the same address; plugin uploads; XML-RPC guessing.
+  awk '$6 == "\"POST" && $7 ~ /^\/wp-login\.php/ { if ($9 == 200) f[$1]++; else if ($9 == 302 && f[$1] >= 10) print $1 "\t" f[$1] }' "$WORK/web" | sort -u > "$WORK/wpwin"
+  while IFS="$TAB" read -r ip n; do
+    warn "A WordPress sign-in SUCCEEDED from $ip after $n failed tries from the same address."
+    more "Change the WordPress passwords, look at Users and Plugins for anything new, and turn on two-step sign-in."
+  done < "$WORK/wpwin"
+  N="$(awk '$6 == "\"POST" && $7 ~ /action=upload-plugin/ && $9 ~ /^[23]/' "$WORK/web" | wc -l | tr -d ' ')"
+  [ "$N" -gt 0 ] && { look "$N plugin uploads through the WordPress admin page are in the log. On our decoy an attacker signed in with admin/admin and uploaded a plugin with a back door 19 seconds later."; more "Make sure every upload was yours; section 9 looks for that back door."; }
+  N="$(awk '$6 == "\"POST" && $7 ~ /^\/xmlrpc\.php/ {c[$1]++} END {for (k in c) if (c[k] >= 20) n++; print n + 0}' "$WORK/web")"
+  [ "$N" -gt 0 ] && look "$N addresses sent 20 or more requests to xmlrpc.php: password guessing through XML-RPC, as on our decoy (27 addresses published posts there after guessing the password)."
+  # A secret file served, then a sign-in from the same address: how stolen keys were used on our decoys within seconds.
+  if [ -s "$WORK/accepted" ] && [ -s "$WORK/paths" ]; then
+    awk -F '\t' '{print $2}' "$WORK/paths" > "$WORK/pathlist"
+    awk 'NR == FNR {p[$1] = 1; next} { u = $7; sub(/\?.*/, "", u); if ((u in p) && $9 ~ /^2/) print $1 }' "$WORK/pathlist" "$WORK/web" | sort -u > "$WORK/secretips"
+    awk 'NR == FNR {s[$1] = 1; next} ($1 in s) {print $1 " " $2}' "$WORK/secretips" "$WORK/accepted" | sort -u | while read -r ip user; do
+      warn "$ip was served a secret file by this web server and also signed in over SSH as '$user'. On our decoys stolen keys were used within seconds this way."
+      more "Change every password and key in the files that address read, and review what the account did."
+    done
+  fi
+fi
+# Databases and Redis: the ransom note, guessing, the rogue-server module.
+: > "$WORK/dblogs"
+for f in /var/log/mysql/*.log /var/log/mysql/*.err /var/log/mysqld.log /var/log/mariadb/*.log /var/lib/mysql/*.err /usr/local/var/mysql/*.err /opt/homebrew/var/mysql/*.err \
+         /var/log/postgresql/*.log /var/lib/pgsql/data/log/*.log /var/lib/pgsql/*/data/log/*.log; do [ -r "$f" ] && echo "$f" >> "$WORK/dblogs"; done
+while IFS= read -r f; do
+  grep -q -F 'RECOVER_YOUR_DATA' "$f" 2>/dev/null && warn "$f mentions RECOVER_YOUR_DATA, the database the MySQL ransom bot creates for its note before it drops your tables."
+  N="$(grep -c -E "Access denied for user|password authentication failed for user" "$f" 2>/dev/null || true)"
+  [ "${N:-0}" -ge 20 ] 2>/dev/null && look "$f has $N failed database sign-ins. The ransom bot on our decoy guessed the root password first (empty or weak)."
+done < "$WORK/dblogs"
+for d in /var/lib/mysql /var/lib/mariadb /usr/local/var/mysql /opt/homebrew/var/mysql; do
+  [ -d "$d" ] || continue
+  if [ -r "$d" ] && [ -x "$d" ]; then
+    find "$d" -maxdepth 1 -iname 'recover_your_data*' 2>/dev/null | head -n 3 | while IFS= read -r f; do
+      warn "$f exists: the MySQL ransom bot creates this database for its note, then drops your tables and databases. Nobody receives a copy of the data."
+      more "Do not pay. Restore from a backup, set a strong root password and bind MySQL to 127.0.0.1."
+    done
+  else skip "The MySQL data folder $d cannot be read without administrator rights."; fi
+done
+for f in /var/log/redis/*.log /usr/local/var/log/redis.log /opt/homebrew/var/log/redis.log; do
+  [ -r "$f" ] || continue
+  grep -q -E "Module '[^']*' loaded from (/tmp|/var/tmp|/dev/shm)" "$f" && warn "$f shows Redis loading a module from a temporary folder: the rogue-server attack we recorded on 5 December (exp.so)."
+  grep -oE '(MASTER|master|REPLICAOF|SLAVE OF|replica of)[^0-9]*[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+' "$f" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+' | sort -u \
+    | grep -v -E '^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -n 5 | while read -r m; do
+      warn "$f shows Redis following a server on the internet, $m. Attackers on our decoy made Redis do this to load their module (SLAVEOF, then system.exec)."
+    done
+done
+: > "$WORK/vnclogs"
+for f in /root/.vnc/*.log /home/*/.vnc/*.log "$HOME/.vnc/"*.log /var/log/x11vnc*.log /var/log/vncserver*.log; do [ -r "$f" ] && echo "$f" >> "$WORK/vnclogs"; done
+while IFS= read -r f; do
+  N="$(grep -c -i -E 'authentication fail|auth(entication)? failed|too many security failures' "$f" 2>/dev/null || true)"
+  [ "${N:-0}" -ge 20 ] 2>/dev/null && look "$f has $N failed VNC sign-ins. A fleet guessed VNC passwords about a million times in 30 hours on our decoy."
+done < "$WORK/vnclogs"
+if [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ]; then :
+elif [ -s "$WORK/auth" ] || [ -s "$WORK/web" ] || [ -s "$WORK/dblogs" ]; then ok "No guessing wave, guessed sign-in, exploit request or ransom trace of the kinds we recorded in the logs read."
+else info "No sign-in, web, database or Redis log was readable$([ $ROOT = 1 ] || echo '; run with sudo to include them')."; fi
+
+# ---- 11. passwords in setting files -------------------------------------------------------------------
+head1 "11. Passwords in setting files, against the passwords attackers tried"
+pw_extract() {  # file -> "setting<TAB>value" lines on stdout; the caller hashes the value and never shows it
+  case "$1" in
+    */.pgpass) awk -F: '!/^[ \t]*#/ && NF >= 5 {print "password for " $4 "@" $1 "\t" $5}' "$1" 2>/dev/null; return ;;
+  esac
+  awk '
+    function unq(v) { sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v); sub(/;$/, "", v)
+      if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) return substr(v, 2, length(v) - 2)
+      sub(/[ \t]+#.*$/, "", v); return v }
+    function quoted(rest,  q, e) { q = substr(rest, 1, 1); rest = substr(rest, 2); e = index(rest, q); return e ? substr(rest, 1, e - 1) : "" }
+    /^[ \t]*[#;]/ { next }
+    match($0, /define\([ \t]*[\047"]DB_PASSWORD[\047"][ \t]*,[ \t]*/) { r = substr($0, RSTART + RLENGTH); print "DB_PASSWORD\t" quoted(r); next }
+    match($0, /public[ \t]+\$password[ \t]*=[ \t]*/) { r = substr($0, RSTART + RLENGTH); print "$password\t" quoted(r); next }
+    match($0, /^[ \t]*(requirepass|masterauth)[ \t]+/) { k = $1; print k "\t" unq(substr($0, RSTART + RLENGTH)); next }
+    match($0, /^[ \t]*password[ \t]*=/) { print "password\t" unq(substr($0, RSTART + RLENGTH)); next }
+    match($0, /^[ \t]*(-[ \t]+)?(export[ \t]+)?[A-Za-z0-9_.]*(PASS|PASSWORD|PASSWD|PWD)[A-Za-z0-9_]*[ \t]*[=:]/) {
+      k = substr($0, RSTART, RLENGTH); gsub(/^[ \t]*(-[ \t]+)?(export[ \t]+)?|[ \t]*[=:]$/, "", k)
+      n = split(toupper(k), part, /[_.]/); for (i = 1; i <= n; i++) if (part[i] ~ /^(TIMEOUT|EXPIRE|EXPIRES|LENGTH|RESET|POLICY|HASH|HASHER|HASHING|MIN|MAX|ROUNDS?|RULES?|FILE|PATH|URL|HOST|PORT|USER|USERNAME|ALGO|ALGORITHM|CONFIRM|COST|PROMPT|COMPLEXITY|ENABLED?|REQUIRED|BYPASS|COMPASS|PASSPORT|PASSTHROUGH|PASSTHRU)$/) next
+      print k "\t" unq(substr($0, RSTART + RLENGTH)) }
+  ' "$1" 2>/dev/null
+}
+if [ ! -s "$WORK/pwh" ] || [ -z "$PWSALT" ]; then info "The list has no hashed passwords at the moment (it needs a newer indicator list)."
+elif [ -z "$HASHER" ]; then skip "Neither sha256sum, shasum nor openssl is installed, so passwords could not be compared."
+else
+  : > "$WORK/pwfiles"
+  while IFS= read -r d; do
+    for f in "$d"/.env "$d"/.env.* "$d"/wp-config.php "$d"/configuration.php "${d%/*}"/.env "${d%/*}"/.env.*; do [ -f "$f" ] && echo "$f" >> "$WORK/pwfiles"; done
+  done < "$WORK/webdirs.u"
+  for f in /etc/mysql/*.cnf /etc/mysql/conf.d/*.cnf /etc/mysql/mysql.conf.d/*.cnf /etc/mysql/mariadb.conf.d/*.cnf /etc/my.cnf /etc/my.cnf.d/*.cnf /usr/local/etc/my.cnf /opt/homebrew/etc/my.cnf \
+           "$HOME/.my.cnf" /root/.my.cnf /home/*/.my.cnf "$HOME/.pgpass" /root/.pgpass /home/*/.pgpass \
+           /etc/redis/*.conf /etc/redis.conf /usr/local/etc/redis.conf /opt/homebrew/etc/redis.conf \
+           /opt/*/.env /srv/*/.env "$HOME"/*/.env /opt/*/docker-compose.y*ml /opt/*/compose.y*ml /srv/*/docker-compose.y*ml /srv/*/compose.y*ml "$HOME"/*/docker-compose.y*ml "$HOME"/*/compose.y*ml; do
+    [ -f "$f" ] && [ -r "$f" ] && echo "$f" >> "$WORK/pwfiles"
+  done
+  sort -u "$WORK/pwfiles" | grep -v -E '\.(example|sample|dist|template|tpl)$' | head -n 200 > "$WORK/pwfiles.u"
+  : > "$WORK/pwhits"; NPW=0
+  while IFS= read -r f; do
+    pw_extract "$f" | while IFS="$TAB" read -r key val; do
+      [ -n "$val" ] || continue
+      [ "${#val}" -le 64 ] || continue
+      case "$val" in *'${'*|*'getenv('*|*'env('*|*'%('*) continue ;; esac
+      echo x >> "$WORK/pwcount"
+      hit="$(pwfind "$(pwhash "$val")")"
+      [ -n "$hit" ] && printf '%s\t%s\t%s\n' "$f" "$key" "$hit" >> "$WORK/pwhits"
+    done
+    val=""
+  done < "$WORK/pwfiles.u"
+  NPW="$( [ -f "$WORK/pwcount" ] && count "$WORK/pwcount" || echo 0)"
+  if [ -s "$WORK/pwhits" ]; then
+    while IFS="$TAB" read -r f key hit; do
+      warn "The password in $f (setting $key) is one attackers tried on our decoys: $hit."
+      more "Bots try it first. Change it to a long random password, in the service and in this file."
+    done < "$WORK/pwhits"
+    more "The passwords were compared by a salted hash on this machine; none was shown, written down or sent."
+  elif [ "$NPW" -gt 0 ]; then ok "$NPW passwords in $(count "$WORK/pwfiles.u") setting files compared with $PWN passwords attackers tried: none is on the list."
+  else info "No password found in the setting files this check reads ($(count "$WORK/pwfiles.u") files$([ $ROOT = 1 ] || echo '; some need sudo'))."; fi
+  more "Account passwords cannot be checked this way. Test any password yourself, offline: sh acidripp-scan.sh --check-password"
 fi
 
 # ---- summary -----------------------------------------------------------------------------------------

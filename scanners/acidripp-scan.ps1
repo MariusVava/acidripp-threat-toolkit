@@ -4,16 +4,22 @@
 #
 # What it does: compares this machine with what attackers did to ACIDRIPP's own decoys and servers.
 #   1. services listening for connections, against the ports attackers connect to
-#   2. Remote Desktop, SSH and account settings attackers rely on
+#   2. Remote Desktop, SSH, Defender and account settings attackers rely on
 #   3. files in temporary folders, against the hashes of captured malware
 #   4. connections, name lookups and start-up entries that mention the servers captured malware takes orders from
 #   5. secret files left inside web folders, from the list of files attackers ask websites for
 #   6. the machine's own logs, against the addresses that attacked us
+#   7. signs and settings of the attacks we recorded: databases, WinRM, WordPress, Docker
+#   8. traces of those attacks in the machine's own logs: password guessing, exploit requests, database ransom
+#   9. passwords in this machine's setting files, against the passwords attackers tried on our decoys
 #
 # What it does not do: it changes nothing, installs nothing, and sends nothing about this machine anywhere.
+# It never signs in to anything and never contacts any machine but cybersecurity.acidripp.com.
 # It makes two downloads from cybersecurity.acidripp.com (the indicator list and the address list) and
 # writes one report file in the folder you run it from. Run it in a PowerShell window opened with
 # "Run as administrator" to include the sign-in log; without that it says what it skipped.
+# Passwords it finds in setting files are hashed in memory and compared with the list; they are never shown,
+# written down or sent. -CheckPassword does the same for passwords you type.
 #
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
@@ -21,12 +27,13 @@
 [CmdletBinding()]
 param(
   [string]$Offline = "",      # a folder holding indicators.tsv and addresses.txt: nothing is downloaded
-  [switch]$NoReport           # print the result only, write no report file
+  [switch]$NoReport,          # print the result only, write no report file
+  [switch]$CheckPassword      # only test passwords you type against the passwords attackers tried; nothing is stored or sent
 )
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.0.1"
+$Version = "1.1.0"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -43,14 +50,18 @@ function Look([string]$t) { Out "  LOOK  $t" "Yellow"; $Count.look++ }
 function Warn([string]$t) { Out "  WARN  $t" "Red"; $Count.warn++ }
 function Skip([string]$t) { Out "  skip  $t" "DarkGray"; $Count.skip++ }
 function More([string]$t) { Out "        $t" }
+function Flagged { $Count.warn + $Count.look }
 function SeenOn($n) {
   if ([int]$n -gt 0) { "$n attacker addresses connected to this port on our decoy in the last 30 days." }
   else { "Attackers look for this service, though none connected to it on our decoy in the last 30 days." }
 }
+# Windows writes script blocks it finds suspicious to the PowerShell log, this scanner included. The words searched
+# for in that log are therefore never written out whole in this file, so the scanner cannot find itself.
+$Collin = "coll" + "in.txt"; $XpCmd = "xp_" + "cmdshell"
+$Quotes = [char[]]@([char]34, [char]39)
+function IsPrivate([string]$ip) { $ip -match "^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.|::1$|f[cd][0-9a-f]{2}:|fe80:)" }
 
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-Out "ACIDRIPP Threat Analysis Toolkit scanner $Version"
-Out ("Machine: Windows {0}   Started: {1}   Administrator rights: {2}" -f [Environment]::OSVersion.Version, (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"), $(if ($IsAdmin) { "yes" } else { "no" }))
 
 # ---- the lists -----------------------------------------------------------------------------------------
 function Fetch([string]$Url) {
@@ -66,7 +77,7 @@ if ($Offline) {
   $AddrText = Get-Content -Raw -LiteralPath (Join-Path $Offline "addresses.txt")
 } else {
   try { $IndText = Fetch "$Base/feed/toolkit/indicators.tsv" } catch { $IndText = $null }
-  try { $AddrText = Fetch "$Base/feed/block/standard.plain" } catch { $AddrText = "" }
+  if (-not $CheckPassword) { try { $AddrText = Fetch "$Base/feed/block/standard.plain" } catch { $AddrText = "" } }
 }
 if (-not $IndText -or $IndText -notmatch "(?m)^generated`t") {
   Write-Host "Could not read the indicator list from $Base. Check the connection, or see -Offline." -ForegroundColor Red
@@ -75,19 +86,55 @@ if (-not $IndText -or $IndText -notmatch "(?m)^generated`t") {
 $Rows = @($IndText -split "`r?`n" | Where-Object { $_ -and -not $_.StartsWith("#") } | ForEach-Object { , ($_ -split "`t") })
 function Kind([string]$k) { , @($Rows | Where-Object { $_[0] -eq $k }) }
 $Ports = Kind "port"; $Paths = Kind "path"; $Exploits = Kind "exploit"; $Hashes = Kind "sha256"; $Control = Kind "control"; $Dropped = Kind "dropped"; $Users = Kind "user"
+# Every WordPress or PHP site has these entry pages; lists built before 6 December 2026 still carry them.
+$Paths = @($Paths | Where-Object { $_[1] -notmatch "^/(wp-login\.php|index\.php|xmlrpc\.php|wp-cron\.php|\.gitignore)$" })
 $Addr = New-Object System.Collections.Generic.HashSet[string]
 foreach ($l in ("$AddrText" -split "`r?`n")) { $v = $l.Trim(); if ($v -and -not $v.StartsWith("#")) { [void]$Addr.Add(($v -split "\s+")[0]) } }
 $Generated = ($Rows | Where-Object { $_[0] -eq "generated" } | Select-Object -First 1)[1]
+
+# Passwords attackers tried, as the first PwDig hex digits of SHA-256 over "<salt>:<password>". A password is compared
+# by that hash only, in memory.
+$PwRow = $Rows | Where-Object { $_[0] -eq "pwsalt" } | Select-Object -First 1
+$PwSalt = if ($PwRow) { $PwRow[1] } else { "" }
+$PwDig = 10; if ($PwRow -and $PwRow.Count -gt 2 -and [int]$PwRow[2] -ge 1 -and [int]$PwRow[2] -le 64) { $PwDig = [int]$PwRow[2] }
+$PwIndex = @{}
+foreach ($r in (Kind "pwhash")) { if ($r.Count -ge 4) { $k = $r[2].ToLower(); if ($PwIndex.ContainsKey($k)) { $PwIndex[$k] += ", " } else { $PwIndex[$k] = "" }; $PwIndex[$k] += "$($r[1]) ($($r[3]) attacker addresses)" } }
+$Sha = [Security.Cryptography.SHA256]::Create()
+function PwHash([string]$v) {
+  $b = $Sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("${PwSalt}:$v"))
+  ((($b | ForEach-Object { $_.ToString("x2") }) -join "")).Substring(0, $PwDig)
+}
+
+# ---- -CheckPassword: passwords the user types, compared offline ------------------------------------------
+if ($CheckPassword) {
+  if ($PwIndex.Count -eq 0 -or -not $PwSalt) { Write-Host "The indicator list has no password list yet; try again later." -ForegroundColor Red; return }
+  Write-Host "ACIDRIPP Threat Analysis Toolkit ${Version}: password check against $($PwIndex.Count) passwords attackers tried on our decoys (list of $Generated)."
+  Write-Host "Type a password and press Enter. Nothing you type is shown, stored or sent. An empty line ends."
+  while ($true) {
+    $sec = Read-Host -AsSecureString "Password"
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+    try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+    if (-not $plain) { break }
+    $hit = $PwIndex[(PwHash $plain)]
+    $plain = $null
+    if ($hit) { Write-Host "  ON THE LIST  Attackers tried this password on our decoys: $hit." -ForegroundColor Red; Write-Host "               Do not use it for anything that can be reached from a network." }
+    else { Write-Host "  not listed   Not among the passwords attackers tried on our decoys. That says nothing about its strength." }
+  }
+  return
+}
+
+Out "ACIDRIPP Threat Analysis Toolkit scanner $Version"
+Out ("Machine: Windows {0}   Started: {1}   Administrator rights: {2}" -f [Environment]::OSVersion.Version, (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"), $(if ($IsAdmin) { "yes" } else { "no" }))
 Out "Lists generated: $Generated   Attacker addresses: $($Addr.Count)   Ports: $($Ports.Count)   Web paths: $($Paths.Count)   Exploits: $($Exploits.Count)"
-Out "Malware hashes: $($Hashes.Count)   Malware servers: $($Control.Count)"
+Out "Malware hashes: $($Hashes.Count)   Malware servers: $($Control.Count)   Tried passwords (hashed): $($PwIndex.Count)"
 
 # ---- 1. listening services -----------------------------------------------------------------------------
 Head "1. Services listening for connections"
 $Listen = @(Get-NetTCPConnection -State Listen)
-$Open = @{}
+$Open = @{}; $LocalOnly = @{}
 foreach ($l in $Listen) {
   $local = ($l.LocalAddress -like "127.*") -or ($l.LocalAddress -eq "::1")
-  if (-not $local) { $Open[[int]$l.LocalPort] = $true }
+  if (-not $local) { $Open[[int]$l.LocalPort] = $true } else { $LocalOnly[[int]$l.LocalPort] = $true }
 }
 $FirewallOff = @(Get-NetFirewallProfile | Where-Object { -not $_.Enabled })
 $WindowsDefault = @(135, 139, 445, 5985)   # Windows listens here out of the box; the firewall decides who gets in
@@ -110,9 +157,27 @@ if ($Listen.Count -eq 0) {
       More "If it must be reachable, keep it updated and limit who can reach it."
     }
   }
-  if (-not $found) { Ok "None of the $($Ports.Count) services attackers look for is listening for other machines." }
+  # Ports our decoys recorded attacks on that are not in the list's service table. 5358 is left out: Windows uses it
+  # for device discovery. A port at 49152 or above can be a program's temporary port, so it is only worth a look.
+  $Extra = @(@(2323, "Telnet on a second port", "never"), @(9527, "Telnet on camera and recorder firmware", "never"), @(3307, "MySQL or MariaDB on a second port", "never"),
+    @(5005, "Java debugger (JDWP)", "never"), @(7547, "Router remote management (TR-069)", "never"), @(8983, "Apache Solr", "never"), @(61613, "ActiveMQ (STOMP)", "never"),
+    @(61616, "ActiveMQ (OpenWire)", "never"), @(7001, "Oracle WebLogic", "care"), @(10000, "Webmin", "care"), @(50000, "SAP application server", "care"), @(4433, "VPN web sign-in", "care"))
+  foreach ($vp in 5902..5910) { $Extra += , @($vp, "VNC", "never") }
+  $listed = @($Ports | ForEach-Object { [int]$_[1] })
+  foreach ($x in $Extra) {
+    $port = [int]$x[0]
+    if ($listed -contains $port -or -not $Open.ContainsKey($port)) { continue }
+    $found = $true
+    if ($x[2] -eq "never" -and $port -lt 49152) { Warn "Port $port ($($x[1])) accepts connections from other machines. Our decoys recorded attacks on this port."; More "This service should never be reachable from the internet. Turn it off, or allow only your own addresses in the firewall." }
+    else { Look "Port $port ($($x[1])) accepts connections from other machines. Our decoys recorded attacks on this port."; More "Find the program: Get-NetTCPConnection -LocalPort $port -State Listen | Select OwningProcess, then Get-Process -Id <number>." }
+  }
+  if (-not $found) { Ok "None of the $($Ports.Count + $Extra.Count) services attackers look for is listening for other machines." }
   Info "$($Open.Count) ports in total accept connections from other machines."
   More "Whether the internet reaches them depends on your firewall or router; this check sees only the machine itself."
+  if ($LocalOnly.ContainsKey(2375) -and -not $Open.ContainsKey(2375)) {
+    Look "The Docker API without TLS (port 2375) is open on this machine itself. Through such an API attackers start their own containers; on our decoy they did it from the internet."
+    More "Any program on this machine can now control Docker. If you did not turn this on on purpose (Docker Desktop: 'Expose daemon on tcp://localhost:2375 without TLS'), turn it off."
+  }
 }
 if ($FirewallOff.Count -gt 0) {
   Warn ("The Windows firewall is off for: " + (($FirewallOff | ForEach-Object { $_.Name }) -join ", ") + ".")
@@ -120,7 +185,7 @@ if ($FirewallOff.Count -gt 0) {
 } elseif (@(Get-NetFirewallProfile).Count -gt 0) { Ok "The Windows firewall is on for every network type." }
 
 # ---- 2. remote access and accounts ---------------------------------------------------------------------
-Head "2. Remote access and accounts"
+Head "2. Remote access, Defender and accounts"
 $ts = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server"
 $rdpSeen = ($Ports | Where-Object { $_[1] -eq "3389" } | Select-Object -First 1)
 $rdpSeen = if ($rdpSeen) { $rdpSeen[4] } else { 0 }
@@ -138,12 +203,24 @@ $named = @(Get-LocalUser | Where-Object { $_.Enabled -and ($tried -contains $_.N
 if ($named.Count -gt 0) {
   Look ("Enabled accounts with names attackers try first: " + (($named | ForEach-Object { $_.Name }) -join ", "))
   More "If any remote sign-in is open, these names are guessed all day. Give each a long, unique password, or rename or disable it."
+  More "Test a password offline: powershell -ExecutionPolicy Bypass -File .\acidripp-scan.ps1 -CheckPassword"
 } elseif (Get-Command Get-LocalUser) { Ok "No enabled account carries one of the $($tried.Count) names attackers try first." }
 $sshd = Join-Path $env:ProgramData "ssh\sshd_config"
 if ($Open.ContainsKey(22) -and (Test-Path -LiteralPath $sshd)) {
   $pw = (Get-Content -LiteralPath $sshd | Where-Object { $_ -match "^\s*PasswordAuthentication\s+(\S+)" } | Select-Object -First 1)
   if (-not $pw -or $pw -match "yes") { Look "The Windows SSH server accepts passwords, and guessing them is the commonest attack on our SSH decoy."; More "Use keys and set 'PasswordAuthentication no' in $sshd." }
   else { Ok "The Windows SSH server does not accept passwords." }
+}
+# The WinRM attacker on our decoy first switched off Defender's real-time protection, then moved the WinRM listener to another port.
+$mp = Get-MpPreference
+if ($mp -and $mp.DisableRealtimeMonitoring -eq $true) {
+  Warn "Microsoft Defender real-time protection is switched off by a setting (DisableRealtimeMonitoring). The attacker who signed in over WinRM on our decoy ran exactly this first."
+  More "Unless you or your security software turned it off on purpose, turn it back on (Windows Security, Virus and threat protection) and find out who changed it."
+}
+if ($IsAdmin -and (Get-Service WinRM).Status -eq "Running") {
+  $wl = @(& winrm.cmd enumerate winrm/config/listener 2>$null | Where-Object { $_ -match "^\s*Port\s*=\s*(\d+)" } | ForEach-Object { [int]($_ -replace "[^0-9]", "") })
+  $odd = @($wl | Where-Object { @(5985, 5986, 80, 443) -notcontains $_ })
+  if ($odd.Count -gt 0) { Look ("A WinRM listener uses an unusual port: " + ($odd -join ", ") + ". The attacker on our decoy moved the WinRM listener to another port after signing in."); More "If you did not set that port, list the listeners with: winrm enumerate winrm/config/listener" }
 }
 
 # ---- 3. hashes -----------------------------------------------------------------------------------------
@@ -237,56 +314,76 @@ if ($webDirs.Count -eq 0) {
   } else { Ok "$($webDirs.Count) web folders checked for $($Paths.Count) files attackers ask for: none present." }
 }
 
+# ---- the logs, read once for sections 6 and 8 ----------------------------------------------------------
+$events = @()
+$FailBy = @{}                                                       # address -> failed sign-ins (Windows and OpenSSH)
+$Accepted = New-Object System.Collections.Generic.List[object]       # successful network sign-ins: address, user, how
+if ($IsAdmin) {
+  $events = @(Get-WinEvent -FilterHashtable @{ LogName = "Security"; Id = 4624, 4625; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 60000)
+  foreach ($e in $events) {
+    if ($e.Id -eq 4624) {
+      $ip = [string]$e.Properties[18].Value; $type = [string]$e.Properties[8].Value; $user = [string]$e.Properties[5].Value
+      if (($type -eq "3" -or $type -eq "10") -and $ip -and $ip -ne "-" -and $ip -ne "127.0.0.1" -and $ip -ne "::1") { $Accepted.Add(@($ip, $user, "Windows sign-in (type $type)")) }
+    } else {
+      $ip = [string]$e.Properties[19].Value
+      if ($ip -and $ip -ne "-" -and $ip -ne "127.0.0.1" -and $ip -ne "::1") { $FailBy[$ip] = 1 + [int]$FailBy[$ip] }
+    }
+  }
+  foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = "OpenSSH/Operational"; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 30000)) {
+    $m = [string]$e.Message
+    if ($m -match "Failed password for (invalid user )?\S+ from (\S+)") { $FailBy[$matches[2]] = 1 + [int]$FailBy[$matches[2]] }
+    elseif ($m -match "Accepted (password|keyboard-interactive\S*) for (\S+) from (\S+)") { $Accepted.Add(@($matches[3], $matches[2], "SSH password")) }
+  }
+}
+$iis = @(Get-ChildItem -Path "C:\inetpub\logs\LogFiles\*\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 6)
+$WebLines = New-Object System.Collections.Generic.List[object]       # ip, method, url, status
+foreach ($log in $iis) {
+  $iIp = -1; $iStem = -1; $iQuery = -1; $iStatus = -1; $iMethod = -1
+  foreach ($line in @(Get-Content -LiteralPath $log.FullName -Tail 200000)) {
+    if ($line.StartsWith("#Fields:")) {
+      $f = $line.Substring(8).Trim() -split " "
+      $iIp = [Array]::IndexOf($f, "c-ip"); $iStem = [Array]::IndexOf($f, "cs-uri-stem"); $iQuery = [Array]::IndexOf($f, "cs-uri-query"); $iStatus = [Array]::IndexOf($f, "sc-status"); $iMethod = [Array]::IndexOf($f, "cs-method")
+      continue
+    }
+    if ($line.StartsWith("#") -or $iStem -lt 0) { continue }
+    $c = $line -split " "
+    $stem = $c[$iStem]; $status = if ($iStatus -ge 0 -and $iStatus -lt $c.Count) { $c[$iStatus] } else { "" }
+    $url = if ($iQuery -ge 0 -and $iQuery -lt $c.Count -and $c[$iQuery] -ne "-") { "$stem`?$($c[$iQuery])" } else { $stem }
+    $ip = if ($iIp -ge 0 -and $iIp -lt $c.Count) { $c[$iIp] } else { "" }
+    $method = if ($iMethod -ge 0 -and $iMethod -lt $c.Count) { $c[$iMethod] } else { "" }
+    $WebLines.Add(@($ip, $method, $url, $status, $stem))
+  }
+}
+
 # ---- 6. logs -------------------------------------------------------------------------------------------
 Head "6. This machine's logs, against the addresses that attacked us"
 if ($Addr.Count -eq 0) { Skip "The address list could not be downloaded." }
 else {
   if (-not $IsAdmin) { Skip "The Windows sign-in log cannot be read without administrator rights." }
   else {
-    $events = @(Get-WinEvent -FilterHashtable @{ LogName = "Security"; Id = 4624, 4625; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 60000)
-    $okHits = @{}; $failed = New-Object System.Collections.Generic.HashSet[string]; $failedAll = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($e in $events) {
-      if ($e.Id -eq 4624) {
-        $ip = [string]$e.Properties[18].Value; $type = [string]$e.Properties[8].Value; $user = [string]$e.Properties[5].Value
-        if (($type -eq "3" -or $type -eq "10") -and $Addr.Contains($ip)) { $okHits["$ip as '$user'"] = $true }
-      } else {
-        $ip = [string]$e.Properties[19].Value
-        if ($ip -and $ip -ne "-") { [void]$failedAll.Add($ip); if ($Addr.Contains($ip)) { [void]$failed.Add($ip) } }
-      }
-    }
+    $okHits = @{}
+    foreach ($a in $Accepted) { if ($Addr.Contains($a[0])) { $okHits["$($a[0]) as '$($a[1])' ($($a[2]))"] = $true } }
+    $failed = @($FailBy.Keys | Where-Object { $Addr.Contains($_) })
     if ($okHits.Count -gt 0) {
       foreach ($k in $okHits.Keys) { Warn "A sign-in from the network SUCCEEDED from $k. That address attacked our decoys or servers." }
       More "Unless that address is yours (a shared or reassigned address can be), treat the account as taken over: change its password and review what it did."
     } else { Ok "No successful network sign-in from an address that attacked us ($($events.Count) sign-in records of the last 14 days read)." }
-    Info "$($failed.Count) of the addresses that attacked us also tried to sign in to this machine and failed ($($failedAll.Count) failing sources in the log)."
+    Info "$($failed.Count) of the addresses that attacked us also tried to sign in to this machine and failed ($($FailBy.Count) failing sources in the log)."
     if ($failed.Count -gt 0) { More "That means a sign-in service on this machine is reachable from the internet. Find out which, and close it or put it behind a VPN." }
   }
-  $iis = @(Get-ChildItem -Path "C:\inetpub\logs\LogFiles\*\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 6)
   if ($iis.Count -eq 0) { Info "No IIS web server log found." }
   else {
     $pathSet = New-Object System.Collections.Generic.HashSet[string] ([StringComparer]::OrdinalIgnoreCase)
     foreach ($p in $Paths) { [void]$pathSet.Add($p[1]) }
     $rx = @(foreach ($x in $Exploits) { if ($x.Count -lt 6 -or $x[5] -ne "product") { try { [pscustomobject]@{ Cve = $x[1]; Product = $x[2]; Rx = New-Object Regex ($x[3]); Total = 0; Good = 0 } } catch { } } })
-    $visitors = New-Object System.Collections.Generic.HashSet[string]; $pathHits = @{}; $lines = 0
-    foreach ($log in $iis) {
-      $iIp = -1; $iStem = -1; $iQuery = -1; $iStatus = -1
-      foreach ($line in @(Get-Content -LiteralPath $log.FullName -Tail 200000)) {
-        if ($line.StartsWith("#Fields:")) {
-          $f = $line.Substring(8).Trim() -split " "
-          $iIp = [Array]::IndexOf($f, "c-ip"); $iStem = [Array]::IndexOf($f, "cs-uri-stem"); $iQuery = [Array]::IndexOf($f, "cs-uri-query"); $iStatus = [Array]::IndexOf($f, "sc-status")
-          continue
-        }
-        if ($line.StartsWith("#") -or $iStem -lt 0) { continue }
-        $c = $line -split " "; $lines++
-        if ($iIp -ge 0 -and $iIp -lt $c.Count) { [void]$visitors.Add($c[$iIp]) }
-        $stem = $c[$iStem]; $status = if ($iStatus -ge 0 -and $iStatus -lt $c.Count) { $c[$iStatus] } else { "" }
-        if ($pathSet.Contains($stem) -and $status.StartsWith("2")) { $pathHits[$stem] = 1 + [int]$pathHits[$stem] }
-        $url = if ($iQuery -ge 0 -and $iQuery -lt $c.Count -and $c[$iQuery] -ne "-") { "$stem`?$($c[$iQuery])" } else { $stem }
-        foreach ($r in $rx) { if ($r.Rx.IsMatch($url)) { $r.Total++; if ($status.StartsWith("2")) { $r.Good++ } } }
-      }
+    $visitors = New-Object System.Collections.Generic.HashSet[string]; $pathHits = @{}
+    foreach ($w in $WebLines) {
+      if ($w[0]) { [void]$visitors.Add($w[0]) }
+      if ($pathSet.Contains($w[4]) -and $w[3].StartsWith("2")) { $pathHits[$w[4]] = 1 + [int]$pathHits[$w[4]] }
+      foreach ($r in $rx) { if ($r.Rx.IsMatch($w[2])) { $r.Total++; if ($w[3].StartsWith("2")) { $r.Good++ } } }
     }
     $n = @($visitors | Where-Object { $Addr.Contains($_) }).Count
-    Info "$n of the addresses that attacked us also visited this web server ($lines log lines, $($visitors.Count) visitor addresses)."
+    Info "$n of the addresses that attacked us also visited this web server ($($WebLines.Count) log lines, $($visitors.Count) visitor addresses)."
     if ($pathHits.Count -gt 0) {
       foreach ($k in $pathHits.Keys) { Warn "This web server answered $($pathHits[$k]) requests for $k with success. That is one of the files attackers ask websites for." }
       More "Open that address yourself. If it returns the real file, move it out of the web folder and change every secret in it."
@@ -300,6 +397,179 @@ else {
     }
     if (-not $seenAny) { Ok "None of the exploit patterns we watch for appears in the web log." }
   }
+}
+
+# ---- 7. signs and settings -----------------------------------------------------------------------------
+Head "7. Signs and settings of the attacks we recorded"
+$before = Flagged
+# MySQL ransom bot: its note database, and setting files that switch passwords off.
+$myDirs = @(Get-Item -Path "C:\ProgramData\MySQL\*\Data", "C:\xampp\mysql\data", "C:\wamp64\bin\mysql\*\data", "C:\laragon\data\mysql*" | Where-Object { $_.PSIsContainer } | ForEach-Object { $_.FullName })
+foreach ($d in $myDirs) {
+  foreach ($r in @(Get-ChildItem -LiteralPath $d -Directory -Filter "recover_your_data*")) {
+    Warn "$($r.FullName) exists: the MySQL ransom bot creates this database for its note, then drops your tables and databases. Nobody receives a copy of the data."
+    More "Do not pay. Restore from a backup, set a strong root password and keep port 3306 off the internet."
+  }
+  foreach ($e in @(Get-ChildItem -LiteralPath $d -File -Filter "*.err")) { if (Select-String -LiteralPath $e.FullName -SimpleMatch "RECOVER_YOUR_DATA" -Quiet) { Warn "$($e.FullName) mentions RECOVER_YOUR_DATA, the database the MySQL ransom bot creates for its note." } }
+}
+$myIni = @(Get-Item -Path "C:\ProgramData\MySQL\*\my.ini", "C:\xampp\mysql\bin\my.ini", "C:\wamp64\bin\mysql\*\my.ini", "C:\laragon\bin\mysql\*\my.ini", "C:\Program Files\MySQL\*\my.ini" | Where-Object { -not $_.PSIsContainer } | ForEach-Object { $_.FullName })
+foreach ($f in $myIni) { if (Select-String -LiteralPath $f -Pattern "^\s*skip[-_]grant[-_]tables" -Quiet) { Warn "$f has skip-grant-tables: MySQL lets anyone in as root without a password. The ransom bot on our decoy wiped databases reached that way." } }
+# SQL Server: the command shell option switched on (the attacker on our decoy did this after guessing the password), and guessing waves.
+foreach ($f in @(Get-ChildItem -Path "C:\Program Files\Microsoft SQL Server\MSSQL*\MSSQL\Log\ERRORLOG*" -File)) {
+  if (Select-String -LiteralPath $f.FullName -SimpleMatch "Configuration option '$XpCmd' changed from 0 to 1" -Quiet) {
+    Warn "$($f.FullName) shows $XpCmd being switched on. On our decoy an attacker guessed the sa password, switched it on and ran commands through it."
+    More "Unless you did that, change every SQL Server password, switch $XpCmd off and keep port 1433 off the internet."
+  }
+  $n = @(Select-String -LiteralPath $f.FullName -Pattern "Login failed for user").Count
+  if ($n -ge 20) { Look "$($f.FullName) has $n failed SQL Server sign-ins. Attackers guessed 266 password pairs against SQL Server on our decoys." }
+}
+# Redis on Windows.
+$redisConf = @(Get-Item -Path "C:\Program Files\Redis\*.conf", "C:\Redis\*.conf" | Where-Object { -not $_.PSIsContainer } | ForEach-Object { $_.FullName })
+foreach ($f in $redisConf) {
+  if (-not (Select-String -LiteralPath $f -Pattern "^\s*requirepass\s+\S" -Quiet) -and $Open.ContainsKey(6379)) {
+    Warn "Redis ($f) has no password and accepts connections from other machines. On our decoy attackers used such a Redis to plant timers and load their own module."
+  }
+}
+# Docker: an API on TCP without TLS.
+foreach ($f in @((Join-Path $env:ProgramData "docker\config\daemon.json"), (Join-Path $env:USERPROFILE ".docker\daemon.json"))) {
+  if ((Test-Path -LiteralPath $f) -and (Select-String -LiteralPath $f -SimpleMatch "tcp://" -Quiet) -and -not (Select-String -LiteralPath $f -Pattern '"tlsverify"\s*:\s*true' -Quiet)) {
+    Look "$f makes Docker answer on a TCP address without TLS. Anyone who reaches it controls the machine; on our decoy attackers started their own containers this way."
+  }
+}
+# PowerShell's own log keeps suspicious script blocks even without extra logging. The WinRM attacker on our decoy ran these.
+if ($IsAdmin) {
+  $ps = @(Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-PowerShell/Operational"; Id = 4104; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 5000)
+  $c1 = @($ps | Where-Object { $_.Message -match [Regex]::Escape($Collin) }).Count
+  $c2 = @($ps | Where-Object { $_.Message -match "DownloadString\(\s*['""]https?://\d+\.\d+\.\d+\.\d+" }).Count
+  $c3 = @($ps | Where-Object { $_.Message -match "$XpCmd|DisableRealtimeMonitoring\s+\`$true|wsman:\\localhost\\listener\\listener\*\\port" }).Count
+  if ($c1 -gt 0) { Warn "$c1 PowerShell log entries mention $Collin, the script the WinRM attacker on our decoy downloaded and ran."; More "Read them (Event Viewer, Applications and Services Logs, Microsoft, Windows, PowerShell, Operational, event 4104) and treat the machine as broken into." }
+  if ($c2 -gt 0) { Look "$c2 PowerShell log entries download a script from a bare address and run it (DownloadString), as the WinRM attacker on our decoy did. Make sure they were yours." }
+  if ($c3 -gt 0) { Look "$c3 PowerShell log entries switch on $XpCmd, switch off Defender or move the WinRM port: steps the attackers on our decoys took." }
+} else { Skip "The PowerShell log cannot be read without administrator rights." }
+# WordPress: the back-door plugin uploaded on 6 December.
+$wpRoots = @($webDirs | Where-Object { (Test-Path -LiteralPath (Join-Path $_ "wp-config.php")) -and (Test-Path -LiteralPath (Join-Path $_ "wp-content")) } | Select-Object -Unique)
+foreach ($r in $wpRoots) {
+  foreach ($sub in @("plugins", "mu-plugins", "themes")) {
+    $dir = Join-Path $r "wp-content\$sub"
+    if (-not (Test-Path -LiteralPath $dir)) { continue }
+    $php = @(Get-ChildItem -LiteralPath $dir -File -Recurse -Filter "*.php" -Force | Where-Object { $_.Length -lt 400KB } | Select-Object -First 20000)
+    foreach ($f in $php) {
+      if ($f.Name -eq "elex-discount-rules.php" -or $f.Name -eq "elex-language-styles.php") { Warn "$($f.FullName) is one of the two loader files added to a copy of the ELEX discount plugin uploaded to our decoy. The real plugin has no such file." }
+      if (Select-String -LiteralPath $f.FullName -SimpleMatch "haxcash" -Quiet) { Warn "$($f.FullName) fetches code from haxcash.xyz: the back door in the WordPress plugin uploaded to our decoy on 6 December."; More "Delete the plugin, change every WordPress password, and look for other files added that day." }
+      elseif ($f.Length -lt 4KB -and $f.DirectoryName -match "\\language[^\\]*$" -and (Select-String -LiteralPath $f.FullName -Pattern "eval\s*\(" -Quiet) -and (Select-String -LiteralPath $f.FullName -Pattern "curl_exec|file_get_contents\s*\(\s*.https?:" -Quiet)) {
+        Look "$($f.FullName) is a small file in a language folder that downloads code and runs it, like the loaders in the back-door plugin we caught."
+      }
+    }
+  }
+  Info "WordPress found in $r. Attackers guessed the admin password through wp-login.php and xmlrpc.php on our decoy (admin/admin, the site name), then published posts or uploaded a plugin."
+}
+if ((Flagged) -eq $before) { Ok "No MySQL, SQL Server, Redis, Docker, PowerShell or WordPress sign of the attacks we recorded." }
+
+# ---- 8. traces in the logs -----------------------------------------------------------------------------
+Head "8. Traces of the attacks we recorded in this machine's logs"
+$before = Flagged
+if ($IsAdmin) {
+  $wave = @($FailBy.Keys | Where-Object { $FailBy[$_] -ge 10 } | Sort-Object { - $FailBy[$_] })
+  if ($wave.Count -gt 0) {
+    Look ("$($wave.Count) addresses failed to sign in 10 times or more: password guessing, as on our decoys. Most: " + (($wave | Select-Object -First 5 | ForEach-Object { "$_ ($($FailBy[$_]))" }) -join ", ") + ".")
+    More "Close the service to the internet or put it behind a VPN; our firewall feed blocks the known guessers."
+  }
+  $seenWin = @{}
+  foreach ($a in $Accepted) {
+    $n = [int]$FailBy[$a[0]]
+    if ($n -lt 10 -or $seenWin.ContainsKey("$($a[0])|$($a[1])")) { continue }
+    $seenWin["$($a[0])|$($a[1])"] = $true
+    $msg = "A sign-in as '$($a[1])' SUCCEEDED from $($a[0]) ($($a[2])) after $n failed tries from the same address. That is what a guessed password looks like."
+    if (IsPrivate $a[0]) { Look $msg } else { Warn $msg }
+    More "Unless that was you mistyping, change that account's password and review what it did."
+  }
+}
+if ($WebLines.Count -gt 0) {
+  $fam = @(
+    @("CVE-2017-17215", "Huawei HG532 router", "/ctrlt/DeviceUpgrade_1"), @("CVE-2018-10561", "GPON router", "/GponForm/diag_Form"),
+    @("EDB-25978", "Netgear DGN1000 router", "/setup\.cgi\?next_file="), @("D-Link-UPnP", "D-Link router UPnP", "/soap\.cgi\?service=WANIPConn1"),
+    @("CVE-2016-10372", "Eir D1000 router (TR-064)", "/UD/act\?1"), @("DVR-language", "CCTV recorder 'language' injection", "/language/[A-Za-z]+(\$|%24)(\{|%7[Bb])IFS"),
+    @("Mozi", "Mozi bot download", "Mozi\.[am7]"), @("Boa-formSysCmd", "Realtek Boa router panel (dvrHelper / jkl bot)", "/boaform/admin/form"),
+    @("spider-webapi", "router API injection of the spider bot", "/cgi-bin/webapi"), @("CVE-2019-17558", "Apache Solr template injection", "/solr/[^ ]*/(config|select\?[^ ]*v\.template)"),
+    @("CVE-2020-14882", "Oracle WebLogic console", "console\.portal|%252e%252e%252fconsole"), @("CVE-2019-15107", "Webmin", "/password_change\.cgi"),
+    @("OpenWebUI-signup", "Open WebUI first-account takeover", "/api/v1/auths/signup"), @("CVE-2026-78003", "Mailgun for WordPress", "admin-ajax\.php\?action=add_list"),
+    @("CVE-2021-36260", "Hikvision camera", "/SDK/webLanguage"), @("CVE-2025-31324", "SAP Visual Composer upload", "/developmentserver/metadatauploader"),
+    @("CVE-2022-22947", "Spring Cloud Gateway", "/actuator/gateway/routes"), @("Docker-API", "Docker Engine API", "/v1\.[0-9]+/containers/[^ ]*/(exec|archive|start)"),
+    @("traversal", "path traversal to system files", "(\.\./|\.\.%2[Ff]|%2[Ee]%2[Ee]%2[Ff])[^ ]*(etc/passwd|win\.ini)"), @("web-shells", "web shells left by other intruders", "/(alfa|0x|7|chosen|bless241|this_is_a_new_hello_world)\.php"))
+  $srvCves = @($Exploits | ForEach-Object { $_[1] })
+  foreach ($x in $fam) {
+    if ($srvCves -contains $x[0]) { continue }   # the server's list already covers it (section 6)
+    $re = New-Object Regex ($x[2], [Text.RegularExpressions.RegexOptions]::IgnoreCase); $total = 0; $good = 0
+    foreach ($w in $WebLines) { if ($re.IsMatch($w[2])) { $total++; if ($w[3].StartsWith("2")) { $good++ } } }
+    if ($total -eq 0) { continue }
+    if ($good -gt 0) { Warn "$($x[0]) ($($x[1])): $total requests in the log, $good answered with success."; More "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm." }
+    else { Look "$($x[0]) ($($x[1])): $total requests in the log, none answered with success. Our decoys recorded the same requests." }
+  }
+  # WordPress: many failed sign-ins (200) then one that worked (302); plugin uploads; XML-RPC guessing.
+  $wpFail = @{}; $wpWin = @{}; $xml = @{}; $uploads = 0
+  foreach ($w in $WebLines) {
+    if ($w[1] -ne "POST") { continue }
+    if ($w[4] -eq "/wp-login.php") { if ($w[3] -eq "200") { $wpFail[$w[0]] = 1 + [int]$wpFail[$w[0]] } elseif ($w[3] -eq "302" -and [int]$wpFail[$w[0]] -ge 10) { $wpWin[$w[0]] = [int]$wpFail[$w[0]] } }
+    elseif ($w[4] -eq "/xmlrpc.php") { $xml[$w[0]] = 1 + [int]$xml[$w[0]] }
+    elseif ($w[2] -match "action=upload-plugin" -and $w[3] -match "^[23]") { $uploads++ }
+  }
+  foreach ($k in $wpWin.Keys) { Warn "A WordPress sign-in SUCCEEDED from $k after $($wpWin[$k]) failed tries from the same address."; More "Change the WordPress passwords, look at Users and Plugins for anything new, and turn on two-step sign-in." }
+  if ($uploads -gt 0) { Look "$uploads plugin uploads through the WordPress admin page are in the log. On our decoy an attacker signed in with admin/admin and uploaded a plugin with a back door 19 seconds later." }
+  $xn = @($xml.Keys | Where-Object { $xml[$_] -ge 20 }).Count
+  if ($xn -gt 0) { Look "$xn addresses sent 20 or more requests to xmlrpc.php: password guessing through XML-RPC, as on our decoy." }
+  # A secret file served, then a sign-in from the same address.
+  $secretIps = @{}
+  $pathSet2 = @{}; foreach ($p in $Paths) { $pathSet2[$p[1].ToLower()] = $true }
+  foreach ($w in $WebLines) { if ($w[3].StartsWith("2") -and $pathSet2.ContainsKey($w[4].ToLower())) { $secretIps[$w[0]] = $true } }
+  foreach ($a in $Accepted) { if ($secretIps.ContainsKey($a[0])) { Warn "$($a[0]) was served a secret file by this web server and also signed in as '$($a[1])'. On our decoys stolen keys were used within seconds this way." } }
+}
+if ((Flagged) -gt $before) { }
+elseif ($IsAdmin -or $WebLines.Count -gt 0) { Ok "No guessing wave, guessed sign-in or exploit request of the kinds we recorded in the logs read." }
+else { Info "The sign-in logs need administrator rights and no IIS log was found, so there was no log to read here." }
+
+# ---- 9. passwords in setting files ---------------------------------------------------------------------
+Head "9. Passwords in setting files, against the passwords attackers tried"
+function PwValues([string]$file) {
+  # "setting`tvalue" pairs; the caller hashes the value and never shows it
+  foreach ($line in @(Get-Content -LiteralPath $file)) {
+    if ($line -match "^\s*[#;]") { continue }
+    if ($line -match "define\(\s*['""]DB_PASSWORD['""]\s*,\s*(['""])(.*?)\1") { "DB_PASSWORD`t$($matches[2])"; continue }
+    if ($line -match "public\s+\`$password\s*=\s*(['""])(.*?)\1") { "`$password`t$($matches[2])"; continue }
+    if ($line -match "^\s*(requirepass|masterauth)\s+(.+?)\s*$") { "$($matches[1])`t$($matches[2].Trim($Quotes))"; continue }
+    if ($line -match "^\s*password\s*=\s*(.+?)\s*$") { "password`t$($matches[1].Trim($Quotes))"; continue }
+    if ($line -cmatch "^\s*(-\s+)?(export\s+)?([A-Za-z0-9_.]*(PASS|PASSWORD|PASSWD|PWD)[A-Za-z0-9_]*)\s*[=:]\s*(.*?)\s*$") {
+      $k = $matches[3]; $v = $matches[5]
+      if (@($k.ToUpper() -split "[_.]" | Where-Object { $_ -match "^(TIMEOUT|EXPIRES?|LENGTH|RESET|POLICY|HASH|HASHER|HASHING|MIN|MAX|ROUNDS?|RULES?|FILE|PATH|URL|HOST|PORT|USER|USERNAME|ALGO|ALGORITHM|CONFIRM|COST|PROMPT|COMPLEXITY|ENABLED?|REQUIRED|BYPASS|COMPASS|PASSPORT|PASSTHROUGH|PASSTHRU)$" }).Count -gt 0) { continue }
+      if ($v -match "^(['""])(.*)\1$") { $v = $matches[2] } else { $v = ($v -replace "\s+#.*$", "") }
+      "$k`t$v"
+    }
+  }
+}
+if ($PwIndex.Count -eq 0 -or -not $PwSalt) { Info "The list has no hashed passwords at the moment (it needs a newer indicator list)." }
+else {
+  $pwFiles = New-Object System.Collections.Generic.List[string]
+  foreach ($d in $webDirs) {
+    foreach ($dd in @($d, (Split-Path -Parent $d))) {
+      foreach ($f in @(Get-ChildItem -LiteralPath $dd -File -Force -Filter ".env*")) { $pwFiles.Add($f.FullName) }
+      foreach ($n in @("wp-config.php", "configuration.php")) { $p = Join-Path $dd $n; if (Test-Path -LiteralPath $p -PathType Leaf) { $pwFiles.Add($p) } }
+    }
+  }
+  foreach ($f in ($myIni + $redisConf)) { $pwFiles.Add($f) }
+  $pwList = @($pwFiles | Where-Object { $_ -notmatch "\.(example|sample|dist|template|tpl)$" } | Select-Object -Unique | Select-Object -First 200)
+  $checked = 0; $pwHit = $false
+  foreach ($f in $pwList) {
+    foreach ($kv in @(PwValues $f)) {
+      $parts = $kv -split "`t", 2; $key = $parts[0]; $val = $parts[1]
+      if (-not $val -or $val.Length -gt 64 -or $val -match '\$\{|getenv\(|env\(|%\(') { continue }
+      $checked++
+      $hit = $PwIndex[(PwHash $val)]
+      $val = $null
+      if ($hit) { $pwHit = $true; Warn "The password in $f (setting $key) is one attackers tried on our decoys: $hit."; More "Bots try it first. Change it to a long random password, in the service and in this file." }
+    }
+  }
+  if ($pwHit) { More "The passwords were compared by a salted hash on this machine; none was shown, written down or sent." }
+  elseif ($checked -gt 0) { Ok "$checked passwords in $($pwList.Count) setting files compared with $($PwIndex.Count) passwords attackers tried: none is on the list." }
+  else { Info "No password found in the setting files this check reads ($($pwList.Count) files)." }
+  More "Windows account passwords cannot be checked this way. Test any password yourself, offline: powershell -ExecutionPolicy Bypass -File .\acidripp-scan.ps1 -CheckPassword"
 }
 
 # ---- summary -------------------------------------------------------------------------------------------
