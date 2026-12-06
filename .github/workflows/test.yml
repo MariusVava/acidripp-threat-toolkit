@@ -31,6 +31,12 @@ jobs:
             "2026-12-01 10:00:01 10.0.0.1 POST /developmentserver/metadatauploader CONTENTTYPE=MODEL 443 - 203.0.113.5 x - 200 0 0 5",
             "2026-12-01 10:00:02 10.0.0.1 GET /index.html - 443 - 203.0.113.6 x - 200 0 0 5",
             "2026-12-01 10:00:03 10.0.0.1 GET /vpn/../vpns/cfg/smb.conf - 443 - 203.0.113.7 x - 404 0 0 5") | Set-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log
+          # A WordPress site with stand-ins for the mahito loader and a HAXMANZ planted first line (text only, nothing runs).
+          New-Item -ItemType Directory -Force C:\inetpub\wwwroot\blog\wp-content\plugins\Rostol\name\kamu, C:\inetpub\wwwroot\blog\wp-includes | Out-Null
+          Set-Content C:\inetpub\wwwroot\blog\wp-config.php "<?php"
+          Set-Content C:\inetpub\wwwroot\blog\wp-content\plugins\Rostol\name\kamu\velora_config_configuration.php '<?php $u = "furinaraw.tech";'
+          Set-Content C:\inetpub\wwwroot\blog\wp-includes\pluggable.php ('<?php if(!empty($_COOKIE)){$f=dirname(__FILE__).' + "'" + '/.cache_' + "'" + ';} ?>')
+          Add-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log "2026-12-01 10:00:04 10.0.0.1 POST /wp-content/plugins/Rostol/name/kamu/velora_config_configuration.php - 443 - 203.0.113.8 x - 200 0 0 5"
           Add-Content C:\Windows\System32\drivers\etc\hosts "0.0.0.0 order.cozykoala.st`n203.0.113.99 street.cozykoala.st"
       - name: Windows PowerShell 5.1, as the page's command runs it
         shell: powershell
@@ -42,6 +48,14 @@ jobs:
           . .\scanners\acidripp-scan.ps1 -Offline off -NoReport | Out-Null
           "HIDDEN ERRORS: $($Error.Count)"
           $Error | Select-Object -First 40 | ForEach-Object { "{0}  [line {1}]" -f $_.ToString(), $_.InvocationInfo.ScriptLineNumber }
+          exit 0
+      - name: WordPress kit checks fire
+        shell: powershell
+        run: |
+          $out = powershell -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
+          $need = @("is a loader of the mahito WordPress kit", "carries a marker of the mahito kit", "starts with a line the HAXMANZ web shell", "requests to wp-content/plugins/Rostol/")
+          $miss = @($need | Where-Object { -not ($out -match [Regex]::Escape($_)) })
+          if ($miss.Count) { Write-Host "Missing: $($miss -join ' | ')"; exit 1 }
           exit 0
       - name: PowerShell 7
         shell: pwsh
@@ -78,9 +92,21 @@ jobs:
           echo "0.0.0.0 order.cozykoala.st" | sudo tee -a /etc/hosts
           echo "203.0.113.99 street.cozykoala.st" | sudo tee -a /etc/hosts
           sudo touch /var/tmp/.f
+          # A WordPress site with stand-ins for the mahito loader and a HAXMANZ planted first line (text only, nothing runs).
+          W=/var/www/blog; [ -d /var/www ] || W=/usr/local/var/www/blog; [ "$(uname)" = Darwin ] && W=/Library/WebServer/Documents/blog
+          sudo mkdir -p "$W/wp-content/plugins/Rostol/name/kamu" "$W/wp-includes"
+          echo '<?php' | sudo tee "$W/wp-config.php" >/dev/null
+          echo '<?php $u = "furinaraw.tech";' | sudo tee "$W/wp-content/plugins/Rostol/name/kamu/velora_config_configuration.php" >/dev/null
+          printf "<?php if(!empty(\$_COOKIE)){\$f=dirname(__FILE__).'/.cache_';} ?>\n" | sudo tee "$W/wp-includes/pluggable.php" >/dev/null
       - name: Without administrator rights
         run: sh scanners/acidripp-scan.sh --offline off
       - name: With administrator rights
         run: sudo sh scanners/acidripp-scan.sh --offline off --no-report
+      - name: WordPress kit checks fire
+        run: |
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
+          for n in "is a loader of the mahito WordPress kit" "carries a marker of the mahito kit" "starts with a line the HAXMANZ web shell"; do
+            printf '%s' "$out" | grep -q -F "$n" || { echo "Missing: $n"; exit 1; }
+          done
       - name: Report file written
         run: ls -l acidripp-scan-report-*.txt

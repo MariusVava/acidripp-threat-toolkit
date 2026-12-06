@@ -1,5 +1,9 @@
 # Changes
 
+## 1.2.0 - 6 December 2026
+- WordPress: finds the mahito kit (the plugin folder `Rostol` with its `velora_*_configuration.php` loaders and `kicau.php`, or any plugin file naming furinaraw.tech, its salt or its build key). Its web shell lets anyone in, so a hit is a warning.
+- WordPress: finds the HAXMANZ second stage of the haxcash plugin by its strings, the line it puts in front of PHP files (an upload back door keyed by `?k=` and a sign-in cookie thief in core files), its `.inspect_auth` and `.cache_` files and `~/.inspect_secret`.
+- Logs: successful requests to `wp-content/plugins/Rostol/` and to PHP files called with `?k=` and a 16-digit key.
 ## 1.1.0 - 6 December 2026
 - New checks for every attack kind our decoys recorded: signs the malware families leave (files, hidden or blank-named processes, control ports, start-up entries, firewall rules), settings they rely on (Redis without a password, PostgreSQL trust, MySQL skip-grant-tables, Docker on TCP, VNC passwords, the WordPress back-door plugin) and traces in logs (password-guessing waves, a sign-in that succeeded after many failures, recorded exploit requests, the MySQL ransom note).
 - Passwords in setting files are compared offline with the passwords attackers tried, as truncated salted hashes. A match names the file and the setting, never the value.

@@ -33,7 +33,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.1.0"
+$Version = "1.2.0"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -454,10 +454,30 @@ foreach ($r in $wpRoots) {
     $php = @(Get-ChildItem -LiteralPath $dir -File -Recurse -Filter "*.php" -Force | Where-Object { $_.Length -lt 400KB } | Select-Object -First 20000)
     foreach ($f in $php) {
       if ($f.Name -eq "elex-discount-rules.php" -or $f.Name -eq "elex-language-styles.php") { Warn "$($f.FullName) is one of the two loader files added to a copy of the ELEX discount plugin uploaded to our decoy. The real plugin has no such file." }
+      if (@("velora_backup_configuration.php", "velora_config_configuration.php", "velora_system_configuration.php") -contains $f.Name -or ($f.Name -eq "kicau.php" -and $f.DirectoryName -match "\\Rostol$")) {
+        Warn "$($f.FullName) is a loader of the mahito WordPress kit. It fetches a web shell from furinaraw.tech each time it is opened, and that shell lets anyone in: its password check is switched off."
+        More "Delete the whole plugin folder (even if it shows as inactive), change every WordPress password and the database password, and look for PHP files changed since. Paper: $Base/en/research/malware-analysis/mahito-wordpress-plugin-kit/"
+      }
+      if (Select-String -LiteralPath $f.FullName -Pattern "furinaraw\.tech|_secret_salt_2025|bld_691298bf4" -Quiet) { Warn "$($f.FullName) carries a marker of the mahito kit (furinaraw.tech, its salt or its build key). Treat the site as open to anyone." }
+      if (Select-String -LiteralPath $f.FullName -Pattern "HAXMANZ|inspect_logged_in|persist_v1|create_wp_admin|FINALSHELL819928SHELL|greenNew127483Khdabdahj23232" -Quiet) {
+        Warn "$($f.FullName) holds strings of the HAXMANZ web shell, the second stage of the haxcash plugin: it plants an upload back door in other PHP files and steals WordPress sign-in cookies."
+        More "Delete it, then look at the injected first lines and .cache_ cookie files below: they survive the shell's removal."
+      }
       if (Select-String -LiteralPath $f.FullName -SimpleMatch "haxcash" -Quiet) { Warn "$($f.FullName) fetches code from haxcash.xyz: the back door in the WordPress plugin uploaded to our decoy on 6 December."; More "Delete the plugin, change every WordPress password, and look for other files added that day." }
       elseif ($f.Length -lt 4KB -and $f.DirectoryName -match "\\language[^\\]*$" -and (Select-String -LiteralPath $f.FullName -Pattern "eval\s*\(" -Quiet) -and (Select-String -LiteralPath $f.FullName -Pattern "curl_exec|file_get_contents\s*\(\s*.https?:" -Quiet)) {
         Look "$($f.FullName) is a small file in a language folder that downloads code and runs it, like the loaders in the back-door plugin we caught."
       }
+    }
+  }
+  foreach ($h in @(Get-ChildItem -LiteralPath (Join-Path $r "wp-content") -File -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ".inspect_auth" -or $_.Name -eq ".cache_" } | Select-Object -First 10)) {
+    Look "$($h.FullName) has the name of a file the HAXMANZ shell writes (.inspect_auth: its password; .cache_: stolen sign-in cookies). Read it before deleting it."
+  }
+  # HAXMANZ puts one line in front of PHP files: an upload back door keyed by ?k=, or a cookie thief in core files.
+  foreach ($f in @(Get-ChildItem -LiteralPath $r -File -Recurse -Filter "*.php" -Force -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 2MB } | Select-Object -First 30000)) {
+    $first = ""; try { $fs = [IO.File]::OpenRead($f.FullName); $buf = New-Object byte[] 160; $n = $fs.Read($buf, 0, 160); $fs.Close(); $first = [Text.Encoding]::UTF8.GetString($buf, 0, $n) } catch { continue }
+    if ($first -match "^<\?php if\(\(\`$_GET\['k'\]\?\?''\)==='" -or $first -match "^<\?php if\(!empty\(\`$_COOKIE\)\)\{\`$f=dirname\(__FILE__\)\.'/\.cache_'") {
+      Warn "$($f.FullName) starts with a line the HAXMANZ web shell puts in front of PHP files (an upload back door or a cookie thief). Whoever planted it can sign in as any administrator who visits."
+      More "Replace the file with a clean copy (wp core verify-checksums shows changed core files), delete .cache_ files beside it, and sign every user out by changing the salts in wp-config.php."
     }
   }
   Info "WordPress found in $r. Attackers guessed the admin password through wp-login.php and xmlrpc.php on our decoy (admin/admin, the site name), then published posts or uploaded a plugin."
@@ -514,6 +534,11 @@ if ($WebLines.Count -gt 0) {
   }
   foreach ($k in $wpWin.Keys) { Warn "A WordPress sign-in SUCCEEDED from $k after $($wpWin[$k]) failed tries from the same address."; More "Change the WordPress passwords, look at Users and Plugins for anything new, and turn on two-step sign-in." }
   if ($uploads -gt 0) { Look "$uploads plugin uploads through the WordPress admin page are in the log. On our decoy an attacker signed in with admin/admin and uploaded a plugin with a back door 19 seconds later." }
+  # The mahito kit's loaders and the HAXMANZ upload back door, used from outside.
+  $rostol = @($WebLines | Where-Object { $_[4] -like "/wp-content/plugins/Rostol/*" -and $_[3].StartsWith("2") }).Count
+  if ($rostol -gt 0) { Warn "$rostol requests to wp-content/plugins/Rostol/ were answered with success: someone used the mahito kit's file manager on this site."; More "Their addresses are in the log next to those requests; the paper lists what each action does: $Base/en/research/malware-analysis/mahito-wordpress-plugin-kit/" }
+  $keyed = @($WebLines | Where-Object { $_[2] -match "\.php\?k=[0-9a-f]{16}(&|$)" -and $_[3].StartsWith("2") }).Count
+  if ($keyed -gt 0) { Look "$keyed successful requests call a PHP file with ?k= and a 16-digit key: how the HAXMANZ upload back door is used. Section 7 looks for the planted line." }
   $xn = @($xml.Keys | Where-Object { $xml[$_] -ge 20 }).Count
   if ($xn -gt 0) { Look "$xn addresses sent 20 or more requests to xmlrpc.php: password guessing through XML-RPC, as on our decoy." }
   # A secret file served, then a sign-in from the same address.

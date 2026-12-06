@@ -27,7 +27,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.1.0"
+VERSION="1.2.0"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -777,10 +777,33 @@ while IFS= read -r r; do
     find "$r/wp-content/$sub" -type f \( -name 'elex-discount-rules.php' -o -name 'elex-language-styles.php' \) 2>/dev/null | head -n 10 | while IFS= read -r f; do
       warn "$f is one of the two loader files added to a copy of the ELEX discount plugin uploaded to our decoy. The real plugin has no such file."
     done
+    # The mahito kit (uploaded to our decoy on 6 December as the plugin folder Rostol): loaders under name/kamu/.
+    find "$r/wp-content/$sub" -type f \( -name 'velora_backup_configuration.php' -o -name 'velora_config_configuration.php' -o -name 'velora_system_configuration.php' -o -path '*/Rostol/kicau.php' \) 2>/dev/null | head -n 10 | while IFS= read -r f; do
+      warn "$f is a loader of the mahito WordPress kit. It fetches a web shell from furinaraw.tech each time it is opened, and that shell lets anyone in: its password check is switched off."
+      more "Delete the whole plugin folder (even if it shows as inactive), change every WordPress password and the database password, and look for PHP files changed since. Paper: $BASE/en/research/malware-analysis/mahito-wordpress-plugin-kit/"
+    done
+    find "$r/wp-content/$sub" -type f -name '*.php' -size -400k -exec grep -l -E 'furinaraw\.tech|_secret_salt_2025|bld_691298bf4' {} + 2>/dev/null | head -n 20 | while IFS= read -r f; do
+      warn "$f carries a marker of the mahito kit (furinaraw.tech, its salt or its build key). Treat the site as open to anyone."
+    done
+    find "$r/wp-content/$sub" -type f -name '*.php' -size -400k -exec grep -l -E 'HAXMANZ|inspect_logged_in|persist_v1|create_wp_admin|FINALSHELL819928SHELL|greenNew127483Khdabdahj23232' {} + 2>/dev/null | head -n 20 | while IFS= read -r f; do
+      warn "$f holds strings of the HAXMANZ web shell, the second stage of the haxcash plugin: it plants an upload back door in other PHP files and steals WordPress sign-in cookies."
+      more "Delete it, then run the next checks: the injected first lines and the .cache_ cookie files survive the shell's removal."
+    done
+    find "$r/wp-content/$sub" -type f -size -400k \( -name '.inspect_auth' -o -name '.cache_' \) 2>/dev/null | head -n 10 | while IFS= read -r f; do
+      look "$f has the name of a file the HAXMANZ shell writes (.inspect_auth: its password; .cache_: stolen sign-in cookies). Read it before deleting it."
+    done
     find "$r/wp-content/$sub" -type f -path '*/language*/*.php' -size -4k -exec grep -l -E 'eval[[:space:]]*\(' {} + 2>/dev/null | head -n 20 | while IFS= read -r f; do
       grep -q -E 'curl_exec|file_get_contents[[:space:]]*\([[:space:]]*.https?:' "$f" && look "$f is a small file in a language folder that downloads code and runs it, like the loaders in the back-door plugin we caught. Language folders normally hold translations only."
     done
   done
+  # HAXMANZ puts one line in front of PHP files: an upload back door keyed by ?k=, or a cookie thief in core files.
+  find "$r" -maxdepth 6 -type f -name '*.php' -size -2M 2>/dev/null | head -n 30000 | while IFS= read -r f; do
+    head -c 160 "$f" 2>/dev/null | grep -q -E "^<\?php if\(\(\\\$_GET\['k'\]\?\?''\)==='|^<\?php if\(!empty\(\\\$_COOKIE\)\)\{\\\$f=dirname\(__FILE__\)\.'/\.cache_'" && {
+      warn "$f starts with a line the HAXMANZ web shell puts in front of PHP files (an upload back door or a cookie thief). Whoever planted it can sign in as any administrator who visits."
+      more "Replace the file with a clean copy (wp core verify-checksums shows changed core files), delete .cache_ files beside it, and sign every user out by changing the salts in wp-config.php."
+    }
+  done
+  [ -f "$HOME/.inspect_secret" ] && look "$HOME/.inspect_secret exists: the HAXMANZ shell keeps the key of its back doors there."
   info "WordPress found in $r. Attackers guessed the admin password through wp-login.php and xmlrpc.php on our decoy (admin/admin, the site name), then published posts or uploaded a plugin."
   more "Use a long unique admin password and two-step sign-in; sh acidripp-scan.sh --check-password tells you if a password is one they try."
 done < "$WORK/wproots"
@@ -853,6 +876,11 @@ EOF
   done < "$WORK/wpwin"
   N="$(awk '$6 == "\"POST" && $7 ~ /action=upload-plugin/ && $9 ~ /^[23]/' "$WORK/web" | wc -l | tr -d ' ')"
   [ "$N" -gt 0 ] && { look "$N plugin uploads through the WordPress admin page are in the log. On our decoy an attacker signed in with admin/admin and uploaded a plugin with a back door 19 seconds later."; more "Make sure every upload was yours; section 9 looks for that back door."; }
+  # The mahito kit's loaders and the HAXMANZ upload back door, used from outside.
+  N="$(awk '$7 ~ /^\/wp-content\/plugins\/Rostol\// && $9 ~ /^2/' "$WORK/web" | wc -l | tr -d ' ')"
+  [ "$N" -gt 0 ] && { warn "$N requests to wp-content/plugins/Rostol/ were answered with success: someone used the mahito kit's file manager on this site."; more "Their addresses are in the log next to those requests; the paper lists what each action does: $BASE/en/research/malware-analysis/mahito-wordpress-plugin-kit/"; }
+  N="$(awk '$7 ~ /\.php\?k=[0-9a-f]{16}(&|$)/ && $9 ~ /^2/' "$WORK/web" | wc -l | tr -d ' ')"
+  [ "$N" -gt 0 ] && look "$N successful requests call a PHP file with ?k= and a 16-digit key: how the HAXMANZ upload back door is used. Section 9 looks for the planted line."
   N="$(awk '$6 == "\"POST" && $7 ~ /^\/xmlrpc\.php/ {c[$1]++} END {for (k in c) if (c[k] >= 20) n++; print n + 0}' "$WORK/web")"
   [ "$N" -gt 0 ] && look "$N addresses sent 20 or more requests to xmlrpc.php: password guessing through XML-RPC, as on our decoy (27 addresses published posts there after guessing the password)."
   # A secret file served, then a sign-in from the same address: how stolen keys were used on our decoys within seconds.
