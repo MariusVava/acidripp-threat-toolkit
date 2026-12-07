@@ -12,7 +12,7 @@
 #   6. secret files left inside web folders, from the list of files attackers ask websites for
 #   7. the machine's own logs, against the addresses that attacked us
 #   8. signs the malware families we caught leave on a machine: files, processes, connections, start-up entries
-#   9. settings those attacks rely on: databases, Redis, Docker, screen sharing, WordPress
+#   9. settings those attacks rely on: databases, Redis, Docker, screen sharing, WordPress (and plants left there)
 #  10. traces of those attacks in the machine's own logs: password guessing, exploit requests, database ransom
 #  11. passwords in this machine's setting files, against the passwords attackers tried on our decoys
 #
@@ -27,7 +27,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.2.0"
+VERSION="1.3.0"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -565,6 +565,16 @@ for f in /data/.hg /data/data/com.android.shell/.hg_apk /data/local/tmp/ufo.apk 
   [ -e "$f" ] && warn "$f exists: the Hagaseca worm or the ADB miner, both of which arrived through Android network debugging on our decoys."
 done
 
+# The Docker SOCKS proxy plant (7 December): microsocks saved as .a4m2 in five folders, a pid file .a4m2.<port>.pid.
+# It runs inside a container, so its files can also sit in a container layer under /var/lib/docker/overlay2.
+for f in /tmp/.a4m2 /var/tmp/.a4m2 /dev/shm/.a4m2 /root/.a4m2 /opt/.a4m2 /tmp/.a4m2.*.pid \
+         /var/lib/docker/overlay2/*/diff/tmp/.a4m2 /var/lib/docker/overlay2/*/diff/var/tmp/.a4m2 /var/lib/docker/overlay2/*/diff/root/.a4m2 \
+         /var/lib/docker/overlay2/*/diff/opt/.a4m2 /var/lib/docker/overlay2/*/diff/tmp/.a4m2.*.pid; do
+  [ -f "$f" ] || continue
+  warn "$f exists: the Docker proxy plant we recorded on 7 December saves microsocks, a SOCKS proxy, under this name (or its pid file)."
+  more "Strangers can route their traffic through this machine. Remove the container that made it, kill the .a4m2 process and close the Docker API. Paper: $BASE/en/research/malware-analysis/wordpress-admin-hiding-plugin-docker-socks-proxy/"
+done
+
 # Processes. Linux: /proc. A real kernel thread has no program file and no command line.
 KTHREAD='^(kworker|ksoftirqd|kthreadd|kswapd|ksmd|migration/|rcu_|kblockd|khugepaged|kdevtmpfs|jbd2/|kcompactd|kauditd|khungtaskd|oom_reaper|writeback|kintegrityd|irq/|cpuhp/)'
 : > "$WORK/procfind"; NOEXE=0; UPDATED=""; DOCKTCP=0
@@ -588,6 +598,10 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
       echo "W	Process $pid is named '$comm' like a kernel thread, but it is an ordinary program. ezo and ksmd hide this way.	$exe" >> "$WORK/procfind"; continue
     fi
     case "$comm" in dockerd) case "$cmd" in *tcp://*) DOCKTCP=1 ;; esac ;; esac
+    case "$comm $cmd" in
+      *.a4m*) echo "W	Process $pid ($comm) has the name of the SOCKS proxy the Docker proxy plant starts (.a4m2 -p <port>). Strangers can route their traffic through this machine.	$exe" >> "$WORK/procfind"; continue ;;
+      microsocks*|*/microsocks*) echo "L	Process $pid ($comm) is microsocks, a SOCKS proxy. The Docker proxy plant we recorded starts it without a password; make sure you started it yourself.	$exe" >> "$WORK/procfind"; continue ;;
+    esac
     [ -n "$exe" ] || continue
     path="${exe% (deleted)}"
     case "$path" in
@@ -620,6 +634,10 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
   fi
 elif [ "$OS" = "Darwin" ]; then
   ps -axo pid=,comm= 2>/dev/null | awk '{p = $1; $1 = ""; sub(/^ +/, ""); print p "\t" $0}' | while IFS="$TAB" read -r pid path; do
+    case "${path##*/}" in
+      .a4m*) warn "Process $pid runs $path, the name of the SOCKS proxy the Docker proxy plant starts."; continue ;;
+      microsocks) look "Process $pid is microsocks, a SOCKS proxy ($path). Make sure you started it yourself."; continue ;;
+    esac
     case "$path" in
       /tmp/*|/private/tmp/*|/var/tmp/*|/private/var/tmp/*|/Users/Shared/*) look "Process $pid runs a program from a shared temporary folder: $path"; continue ;;
     esac
@@ -654,6 +672,10 @@ fi
 if awk -F '\t' '$1 == 39148' "$WORK/listen" | grep -q .; then
   warn "Port 39148 is listening. The Ethereum-name Mirai fork listens on this port, on the machine itself only, so a second copy can tell the first to stop."
   more "Find the program with ss -ltnp or lsof -iTCP:39148 -sTCP:LISTEN."
+fi
+if awk -F '\t' '$1 == 31845' "$WORK/listen" | grep -q .; then
+  warn "Port 31845 is listening. The Docker proxy plant we recorded on 7 December starts its SOCKS proxy on this port (the number is in its container name, a4-31845)."
+  more "Find the program with ss -ltnp or lsof -iTCP:31845 -sTCP:LISTEN. If it is .a4m2 or microsocks and you did not start it, see section 9 for the container."
 fi
 [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ] || ok "No connection on the control or spreading ports of the families we caught."
 
@@ -755,6 +777,23 @@ if [ "$DOCKTCP" = 1 ] || { [ -r /etc/docker/daemon.json ] && grep -q 'tcp://' /e
   if open_all 2375; then :   # already a WARN in section 1
   else look "Docker is set to answer on a TCP address. Without TLS anyone who reaches it controls the machine; on our decoy attackers started their own containers this way."; fi
 fi
+# Docker: the container of the proxy plant (name a4-<port>, a command that fetches :8899/d?p=<port> and prints A4OK).
+# Read from Docker's own files when we can; otherwise ask the local Docker for its list (read-only).
+: > "$WORK/a4"
+if [ -d /var/lib/docker/containers ] && [ -r /var/lib/docker/containers ]; then
+  for f in /var/lib/docker/containers/*/config.v2.json; do
+    [ -r "$f" ] || continue
+    grep -q -E '"Name":"/a4-[0-9]+"|8899/d\?p=[0-9]|A4OK|\.a4m2' "$f" 2>/dev/null && \
+      echo "$(sed -n 's/.*"Name":"\/\([^"]*\)".*/\1/p' "$f" | head -n 1) ($(basename "$(dirname "$f")" | cut -c1-12))" >> "$WORK/a4"
+  done
+elif have docker; then
+  T=""; have timeout && T="timeout 15"
+  $T docker ps -a --no-trunc --format '{{.Names}}	{{.Command}}' 2>/dev/null | awk -F '\t' '$1 ~ /^a4-[0-9]+$/ || $2 ~ /8899\/d\?p=[0-9]|A4OK|\.a4m2/ {print $1}' >> "$WORK/a4"
+fi
+while IFS= read -r c; do
+  warn "Docker container $c looks like the proxy plant we recorded on 7 December (name a4-<port>, or a command that fetches :8899/d?p= or prints A4OK)."
+  more "Read it with docker inspect, then remove it (docker rm -f), and close the Docker API: it was started by someone from outside. Paper: $BASE/en/research/malware-analysis/wordpress-admin-hiding-plugin-docker-socks-proxy/"
+done < "$WORK/a4"
 # Screen sharing: the classic VNC password is cut at 8 characters and was guessed about a million times in 30 hours on our decoy.
 if [ -f /Library/Preferences/com.apple.VNCSettings.txt ]; then
   look "Screen Sharing has a classic VNC password set ('VNC viewers may control screen with password'). That password is cut at 8 characters, and a fleet of 53 servers guessed such passwords about a million times in 30 hours on our decoy."
@@ -784,6 +823,18 @@ while IFS= read -r r; do
     done
     find "$r/wp-content/$sub" -type f -name '*.php' -size -400k -exec grep -l -E 'furinaraw\.tech|_secret_salt_2025|bld_691298bf4' {} + 2>/dev/null | head -n 20 | while IFS= read -r f; do
       warn "$f carries a marker of the mahito kit (furinaraw.tech, its salt or its build key). Treat the site as open to anyone."
+    done
+    # The admin-hiding plugin saved through the file editor on our decoy on 7 December: mu-plugins/hide-bot.php hides user 1.
+    { find "$r/wp-content/$sub" -type f -name 'hide-bot.php' 2>/dev/null
+      find "$r/wp-content/$sub" -type f -name '*.php' -size -400k -exec grep -l -E 'wp_extra_bot_heartbeat|wp/v2/users/1' {} + 2>/dev/null; } | sort -u | head -n 20 | while IFS= read -r f; do
+      if grep -q -F 'wp_extra_bot_heartbeat' "$f" 2>/dev/null || { [ "$sub" = mu-plugins ] && [ "${f##*/}" = hide-bot.php ]; }; then
+        warn "$f is the WordPress plugin that hides user 1 (hide-bot.php, cron event wp_extra_bot_heartbeat). On our decoy it was planted right after a break-in that added an administrator and an application password."
+      elif grep -q -F 'author__not_in' "$f" 2>/dev/null && grep -q -F 'rest_pre_dispatch' "$f" 2>/dev/null; then
+        if [ "$sub" = mu-plugins ]; then warn "$f is a must-use plugin that hides a user from the REST API and from author queries, like the admin-hiding plugin planted on our decoy."
+        else look "$f hides a user from the REST API and from author queries, like the admin-hiding plugin planted on our decoy. Some privacy plugins do this too; make sure it is one you installed."; fi
+      elif [ "${f##*/}" = hide-bot.php ]; then look "$f has the name of the admin-hiding plugin planted on our decoy. Read it."
+      else continue; fi
+      more "List users from the database (wp db query \"SELECT ID, user_login, user_email FROM wp_users\"), revoke application passwords you did not create, delete unknown administrators, then delete the file. Paper: $BASE/en/research/malware-analysis/wordpress-admin-hiding-plugin-docker-socks-proxy/"
     done
     find "$r/wp-content/$sub" -type f -name '*.php' -size -400k -exec grep -l -E 'HAXMANZ|inspect_logged_in|persist_v1|create_wp_admin|FINALSHELL819928SHELL|greenNew127483Khdabdahj23232' {} + 2>/dev/null | head -n 20 | while IFS= read -r f; do
       warn "$f holds strings of the HAXMANZ web shell, the second stage of the haxcash plugin: it plants an upload back door in other PHP files and steals WordPress sign-in cookies."
@@ -876,6 +927,11 @@ EOF
   done < "$WORK/wpwin"
   N="$(awk '$6 == "\"POST" && $7 ~ /action=upload-plugin/ && $9 ~ /^[23]/' "$WORK/web" | wc -l | tr -d ' ')"
   [ "$N" -gt 0 ] && { look "$N plugin uploads through the WordPress admin page are in the log. On our decoy an attacker signed in with admin/admin and uploaded a plugin with a back door 19 seconds later."; more "Make sure every upload was yours; section 9 looks for that back door."; }
+  # The client that planted the admin-hiding plugin on our decoy names itself WP-Extra/<version>.
+  N="$(grep -c -F '"WP-Extra/' "$WORK/web" 2>/dev/null || true)"
+  [ "${N:-0}" -gt 0 ] 2>/dev/null && { look "$N requests in the log come from the user agent WP-Extra/, the client that planted the admin-hiding plugin on our decoy on 7 December."; more "Section 9 looks for the plugin; also list your users from the database and revoke application passwords you did not create."; }
+  N="$(awk '$6 == "\"POST" && $7 ~ /^\/wp-json\/wp\/v2\/users\/[0-9]+\/application-passwords/ && $9 ~ /^2/' "$WORK/web" | wc -l | tr -d ' ')"
+  [ "$N" -gt 0 ] && look "$N application passwords were created through the REST API (POST /wp-json/wp/v2/users/<id>/application-passwords). The intruder on our decoy made one called auto-bootstrap; make sure each was yours."
   # The mahito kit's loaders and the HAXMANZ upload back door, used from outside.
   N="$(awk '$7 ~ /^\/wp-content\/plugins\/Rostol\// && $9 ~ /^2/' "$WORK/web" | wc -l | tr -d ' ')"
   [ "$N" -gt 0 ] && { warn "$N requests to wp-content/plugins/Rostol/ were answered with success: someone used the mahito kit's file manager on this site."; more "Their addresses are in the log next to those requests; the paper lists what each action does: $BASE/en/research/malware-analysis/mahito-wordpress-plugin-kit/"; }

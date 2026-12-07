@@ -37,6 +37,12 @@ jobs:
           Set-Content C:\inetpub\wwwroot\blog\wp-content\plugins\Rostol\name\kamu\velora_config_configuration.php '<?php $u = "furinaraw.tech";'
           Set-Content C:\inetpub\wwwroot\blog\wp-includes\pluggable.php ('<?php if(!empty($_COOKIE)){$f=dirname(__FILE__).' + "'" + '/.cache_' + "'" + ';} ?>')
           Add-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log "2026-12-01 10:00:04 10.0.0.1 POST /wp-content/plugins/Rostol/name/kamu/velora_config_configuration.php - 443 - 203.0.113.8 x - 200 0 0 5"
+          # 1.3.0: stand-ins for the admin-hiding plugin (in mu-plugins and as a look-alike plugin) and its log traces.
+          New-Item -ItemType Directory -Force C:\inetpub\wwwroot\blog\wp-content\mu-plugins, C:\inetpub\wwwroot\blog\wp-content\plugins\privacy | Out-Null
+          Set-Content C:\inetpub\wwwroot\blog\wp-content\mu-plugins\hide-bot.php '<?php add_action( "wp_extra_bot_heartbeat", function() {} );'
+          Set-Content C:\inetpub\wwwroot\blog\wp-content\plugins\privacy\privacy.php '<?php // rest_pre_dispatch #^/wp/v2/users/1(/|$)# author__not_in'
+          Add-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log "2026-12-07 19:00:37 10.0.0.1 GET /xmlrpc.php - 443 - 203.0.113.9 WP-Extra/1.2 - 405 0 0 5"
+          Add-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log "2026-12-07 19:00:43 10.0.0.1 POST /wp-json/wp/v2/users/1/application-passwords - 443 - 203.0.113.9 WP-Extra/1.2 - 201 0 0 5"
           Add-Content C:\Windows\System32\drivers\etc\hosts "0.0.0.0 order.cozykoala.st`n203.0.113.99 street.cozykoala.st"
       - name: Windows PowerShell 5.1, as the page's command runs it
         shell: powershell
@@ -53,9 +59,19 @@ jobs:
         shell: powershell
         run: |
           $out = powershell -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
-          $need = @("is a loader of the mahito WordPress kit", "carries a marker of the mahito kit", "starts with a line the HAXMANZ web shell", "requests to wp-content/plugins/Rostol/")
+          $need = @("is a loader of the mahito WordPress kit", "carries a marker of the mahito kit", "starts with a line the HAXMANZ web shell", "requests to wp-content/plugins/Rostol/",
+            "is the WordPress plugin that hides user 1", "hides a user from the REST API and from author queries", "user agent WP-Extra/", "application passwords were created through the REST API")
           $miss = @($need | Where-Object { -not ($out -match [Regex]::Escape($_)) })
           if ($miss.Count) { Write-Host "Missing: $($miss -join ' | ')"; exit 1 }
+          exit 0
+      - name: Docker proxy plant checks fire
+        shell: powershell
+        run: |
+          # A harmless listener on the proxy's port stands in for the planted SOCKS proxy.
+          $l = New-Object System.Net.Sockets.TcpListener ([Net.IPAddress]::Any, 31845); $l.Start()
+          $out = powershell -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
+          $l.Stop()
+          if (-not ($out -match [Regex]::Escape("Port 31845 is listening"))) { Write-Host "Missing: Port 31845 is listening"; exit 1 }
           exit 0
       - name: PowerShell 7
         shell: pwsh
@@ -98,6 +114,15 @@ jobs:
           echo '<?php' | sudo tee "$W/wp-config.php" >/dev/null
           echo '<?php $u = "furinaraw.tech";' | sudo tee "$W/wp-content/plugins/Rostol/name/kamu/velora_config_configuration.php" >/dev/null
           printf "<?php if(!empty(\$_COOKIE)){\$f=dirname(__FILE__).'/.cache_';} ?>\n" | sudo tee "$W/wp-includes/pluggable.php" >/dev/null
+          # 1.3.0: stand-ins for the admin-hiding plugin, its log traces and the Docker proxy plant's files (empty or text only).
+          sudo mkdir -p "$W/wp-content/mu-plugins" "$W/wp-content/plugins/privacy" /var/log/nginx
+          printf "<?php add_action( 'wp_extra_bot_heartbeat', function() {} );\n" | sudo tee "$W/wp-content/mu-plugins/hide-bot.php" >/dev/null
+          printf "<?php // rest_pre_dispatch #^/wp/v2/users/1(/|\$)# author__not_in\n" | sudo tee "$W/wp-content/plugins/privacy/privacy.php" >/dev/null
+          printf '%s\n' '203.0.113.9 - - [07/Dec/2026:19:00:37 +0000] "GET /xmlrpc.php HTTP/1.1" 405 42 "-" "WP-Extra/1.2"' \
+            '203.0.113.9 - - [07/Dec/2026:19:00:43 +0000] "POST /wp-json/wp/v2/users/1/application-passwords HTTP/1.1" 201 300 "-" "WP-Extra/1.2"' | sudo tee -a /var/log/nginx/access.log >/dev/null
+          sudo touch /var/tmp/.a4m2 /tmp/.a4m2.31845.pid
+          # Linux: a stopped container with the plant's name (created, never started).
+          if [ "$(uname)" = Linux ] && command -v docker >/dev/null; then docker create --name a4-31845 busybox:latest true || echo "no stand-in container"; fi
       - name: Without administrator rights
         run: sh scanners/acidripp-scan.sh --offline off
       - name: With administrator rights
@@ -105,7 +130,24 @@ jobs:
       - name: WordPress kit checks fire
         run: |
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
-          for n in "is a loader of the mahito WordPress kit" "carries a marker of the mahito kit" "starts with a line the HAXMANZ web shell"; do
+          for n in "is a loader of the mahito WordPress kit" "carries a marker of the mahito kit" "starts with a line the HAXMANZ web shell" \
+                   "is the WordPress plugin that hides user 1" "hides a user from the REST API and from author queries" "user agent WP-Extra/" "application passwords were created through the REST API"; do
+            printf '%s' "$out" | grep -q -F "$n" || { echo "Missing: $n"; exit 1; }
+          done
+      - name: Docker proxy plant checks fire
+        run: |
+          # Harmless stand-ins: a listener on the proxy's port and, on Linux, a copy of sleep running as /tmp/.a4m2.
+          python3 -m http.server 31845 >/dev/null 2>&1 &
+          need="saves microsocks, a SOCKS proxy|Port 31845 is listening"
+          if [ "$(uname)" = Linux ]; then
+            cp /bin/sleep /tmp/.a4m2 && /tmp/.a4m2 300 &
+            need="$need|has the name of the SOCKS proxy the Docker proxy plant starts"
+            docker ps -a --format '{{.Names}}' 2>/dev/null | grep -q -x a4-31845 && need="$need|looks like the proxy plant we recorded"
+          fi
+          sleep 2
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
+          printf '%s' "$out" | grep -E 'a4m|31845|proxy plant' || true
+          echo "$need" | tr '|' '\n' | while IFS= read -r n; do
             printf '%s' "$out" | grep -q -F "$n" || { echo "Missing: $n"; exit 1; }
           done
       - name: Report file written

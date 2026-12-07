@@ -9,7 +9,7 @@
 #   4. connections, name lookups and start-up entries that mention the servers captured malware takes orders from
 #   5. secret files left inside web folders, from the list of files attackers ask websites for
 #   6. the machine's own logs, against the addresses that attacked us
-#   7. signs and settings of the attacks we recorded: databases, WinRM, WordPress, Docker
+#   7. signs and settings of the attacks we recorded: databases, WinRM, WordPress, Docker (and plants left there)
 #   8. traces of those attacks in the machine's own logs: password guessing, exploit requests, database ransom
 #   9. passwords in this machine's setting files, against the passwords attackers tried on our decoys
 #
@@ -33,7 +33,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.2.0"
+$Version = "1.3.0"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -174,6 +174,10 @@ if ($Listen.Count -eq 0) {
   if (-not $found) { Ok "None of the $($Ports.Count + $Extra.Count) services attackers look for is listening for other machines." }
   Info "$($Open.Count) ports in total accept connections from other machines."
   More "Whether the internet reaches them depends on your firewall or router; this check sees only the machine itself."
+  if ($Open.ContainsKey(31845) -or $LocalOnly.ContainsKey(31845)) {
+    Warn "Port 31845 is listening. The Docker proxy plant we recorded on 7 December starts its SOCKS proxy on this port (the number is in its container name, a4-31845)."
+    More "Find the program: Get-NetTCPConnection -LocalPort 31845 -State Listen | Select OwningProcess, then Get-Process -Id <number>. Section 7 looks for the container."
+  }
   if ($LocalOnly.ContainsKey(2375) -and -not $Open.ContainsKey(2375)) {
     Look "The Docker API without TLS (port 2375) is open on this machine itself. Through such an API attackers start their own containers; on our decoy they did it from the internet."
     More "Any program on this machine can now control Docker. If you did not turn this on on purpose (Docker Desktop: 'Expose daemon on tcp://localhost:2375 without TLS'), turn it off."
@@ -336,13 +340,13 @@ if ($IsAdmin) {
   }
 }
 $iis = @(Get-ChildItem -Path "C:\inetpub\logs\LogFiles\*\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 6)
-$WebLines = New-Object System.Collections.Generic.List[object]       # ip, method, url, status
+$WebLines = New-Object System.Collections.Generic.List[object]       # ip, method, url, status, path, user agent
 foreach ($log in $iis) {
-  $iIp = -1; $iStem = -1; $iQuery = -1; $iStatus = -1; $iMethod = -1
+  $iIp = -1; $iStem = -1; $iQuery = -1; $iStatus = -1; $iMethod = -1; $iUa = -1
   foreach ($line in @(Get-Content -LiteralPath $log.FullName -Tail 200000)) {
     if ($line.StartsWith("#Fields:")) {
       $f = $line.Substring(8).Trim() -split " "
-      $iIp = [Array]::IndexOf($f, "c-ip"); $iStem = [Array]::IndexOf($f, "cs-uri-stem"); $iQuery = [Array]::IndexOf($f, "cs-uri-query"); $iStatus = [Array]::IndexOf($f, "sc-status"); $iMethod = [Array]::IndexOf($f, "cs-method")
+      $iIp = [Array]::IndexOf($f, "c-ip"); $iStem = [Array]::IndexOf($f, "cs-uri-stem"); $iQuery = [Array]::IndexOf($f, "cs-uri-query"); $iStatus = [Array]::IndexOf($f, "sc-status"); $iMethod = [Array]::IndexOf($f, "cs-method"); $iUa = [Array]::IndexOf($f, "cs(User-Agent)")
       continue
     }
     if ($line.StartsWith("#") -or $iStem -lt 0) { continue }
@@ -351,7 +355,8 @@ foreach ($log in $iis) {
     $url = if ($iQuery -ge 0 -and $iQuery -lt $c.Count -and $c[$iQuery] -ne "-") { "$stem`?$($c[$iQuery])" } else { $stem }
     $ip = if ($iIp -ge 0 -and $iIp -lt $c.Count) { $c[$iIp] } else { "" }
     $method = if ($iMethod -ge 0 -and $iMethod -lt $c.Count) { $c[$iMethod] } else { "" }
-    $WebLines.Add(@($ip, $method, $url, $status, $stem))
+    $ua = if ($iUa -ge 0 -and $iUa -lt $c.Count) { $c[$iUa] } else { "" }
+    $WebLines.Add(@($ip, $method, $url, $status, $stem, $ua))
   }
 }
 
@@ -435,6 +440,18 @@ foreach ($f in @((Join-Path $env:ProgramData "docker\config\daemon.json"), (Join
     Look "$f makes Docker answer on a TCP address without TLS. Anyone who reaches it controls the machine; on our decoy attackers started their own containers this way."
   }
 }
+# Docker Desktop or Docker Engine: the container of the proxy plant (name a4-<port>, a command that fetches :8899/d?p= or prints A4OK).
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+  $dps = @()
+  try { $dps = @(& docker ps -a --no-trunc --format "{{.Names}}`t{{.Command}}" 2>$null) } catch { $dps = @() }
+  foreach ($line in $dps) {
+    $parts = ([string]$line) -split "`t", 2
+    if ($parts[0] -match "^a4-[0-9]+$" -or ($parts.Count -gt 1 -and $parts[1] -match "8899/d\?p=[0-9]|A4OK|\.a4m2")) {
+      Warn "Docker container $($parts[0]) looks like the proxy plant we recorded on 7 December (name a4-<port>, or a command that fetches :8899/d?p= or prints A4OK)."
+      More "Read it with docker inspect, then remove it (docker rm -f), and close the Docker API: it was started by someone from outside. Paper: $Base/en/research/malware-analysis/wordpress-admin-hiding-plugin-docker-socks-proxy/"
+    }
+  }
+}
 # PowerShell's own log keeps suspicious script blocks even without extra logging. The WinRM attacker on our decoy ran these.
 if ($IsAdmin) {
   $ps = @(Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-PowerShell/Operational"; Id = 4104; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 5000)
@@ -453,6 +470,18 @@ foreach ($r in $wpRoots) {
     if (-not (Test-Path -LiteralPath $dir)) { continue }
     $php = @(Get-ChildItem -LiteralPath $dir -File -Recurse -Filter "*.php" -Force | Where-Object { $_.Length -lt 400KB } | Select-Object -First 20000)
     foreach ($f in $php) {
+      # The admin-hiding plugin saved through the file editor on our decoy on 7 December: mu-plugins/hide-bot.php hides user 1.
+      $hb = $false
+      if (Select-String -LiteralPath $f.FullName -SimpleMatch "wp_extra_bot_heartbeat" -Quiet) { $hb = $true }
+      elseif ($sub -eq "mu-plugins" -and $f.Name -eq "hide-bot.php") { $hb = $true }
+      if ($hb) {
+        Warn "$($f.FullName) is the WordPress plugin that hides user 1 (hide-bot.php, cron event wp_extra_bot_heartbeat). On our decoy it was planted right after a break-in that added an administrator and an application password."
+      } elseif ((Select-String -LiteralPath $f.FullName -SimpleMatch "wp/v2/users/1" -Quiet) -and (Select-String -LiteralPath $f.FullName -SimpleMatch "author__not_in" -Quiet) -and (Select-String -LiteralPath $f.FullName -SimpleMatch "rest_pre_dispatch" -Quiet)) {
+        if ($sub -eq "mu-plugins") { Warn "$($f.FullName) is a must-use plugin that hides a user from the REST API and from author queries, like the admin-hiding plugin planted on our decoy." }
+        else { Look "$($f.FullName) hides a user from the REST API and from author queries, like the admin-hiding plugin planted on our decoy. Some privacy plugins do this too; make sure it is one you installed." }
+        $hb = $true
+      } elseif ($f.Name -eq "hide-bot.php") { Look "$($f.FullName) has the name of the admin-hiding plugin planted on our decoy. Read it."; $hb = $true }
+      if ($hb) { More "List users from the database (wp db query ""SELECT ID, user_login, user_email FROM wp_users""), revoke application passwords you did not create, delete unknown administrators, then delete the file. Paper: $Base/en/research/malware-analysis/wordpress-admin-hiding-plugin-docker-socks-proxy/" }
       if ($f.Name -eq "elex-discount-rules.php" -or $f.Name -eq "elex-language-styles.php") { Warn "$($f.FullName) is one of the two loader files added to a copy of the ELEX discount plugin uploaded to our decoy. The real plugin has no such file." }
       if (@("velora_backup_configuration.php", "velora_config_configuration.php", "velora_system_configuration.php") -contains $f.Name -or ($f.Name -eq "kicau.php" -and $f.DirectoryName -match "\\Rostol$")) {
         Warn "$($f.FullName) is a loader of the mahito WordPress kit. It fetches a web shell from furinaraw.tech each time it is opened, and that shell lets anyone in: its password check is switched off."
@@ -534,6 +563,11 @@ if ($WebLines.Count -gt 0) {
   }
   foreach ($k in $wpWin.Keys) { Warn "A WordPress sign-in SUCCEEDED from $k after $($wpWin[$k]) failed tries from the same address."; More "Change the WordPress passwords, look at Users and Plugins for anything new, and turn on two-step sign-in." }
   if ($uploads -gt 0) { Look "$uploads plugin uploads through the WordPress admin page are in the log. On our decoy an attacker signed in with admin/admin and uploaded a plugin with a back door 19 seconds later." }
+  # The client that planted the admin-hiding plugin on our decoy names itself WP-Extra/<version>; it also made an application password.
+  $wpx = @($WebLines | Where-Object { $_.Count -gt 5 -and $_[5] -like "WP-Extra/*" }).Count
+  if ($wpx -gt 0) { Look "$wpx requests in the log come from the user agent WP-Extra/, the client that planted the admin-hiding plugin on our decoy on 7 December."; More "Section 7 looks for the plugin; also list your users from the database and revoke application passwords you did not create." }
+  $apw = @($WebLines | Where-Object { $_[1] -eq "POST" -and $_[4] -match "^/wp-json/wp/v2/users/[0-9]+/application-passwords" -and $_[3].StartsWith("2") }).Count
+  if ($apw -gt 0) { Look "$apw application passwords were created through the REST API (POST /wp-json/wp/v2/users/<id>/application-passwords). The intruder on our decoy made one called auto-bootstrap; make sure each was yours." }
   # The mahito kit's loaders and the HAXMANZ upload back door, used from outside.
   $rostol = @($WebLines | Where-Object { $_[4] -like "/wp-content/plugins/Rostol/*" -and $_[3].StartsWith("2") }).Count
   if ($rostol -gt 0) { Warn "$rostol requests to wp-content/plugins/Rostol/ were answered with success: someone used the mahito kit's file manager on this site."; More "Their addresses are in the log next to those requests; the paper lists what each action does: $Base/en/research/malware-analysis/mahito-wordpress-plugin-kit/" }

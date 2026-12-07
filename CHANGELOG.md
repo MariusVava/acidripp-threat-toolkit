@@ -1,5 +1,9 @@
 # Changes
 
+## 1.3.0 - 8 December 2026
+- WordPress: finds the plugin that hides user 1, planted on our decoy on 7 December: `hide-bot.php` in `mu-plugins`, or any plugin or theme file naming its cron event `wp_extra_bot_heartbeat` (a warning). A file that hides a user from the REST API (`wp/v2/users/1`, `rest_pre_dispatch`) and from author queries (`author__not_in`) is a warning in `mu-plugins` and worth a look elsewhere, because some privacy plugins do the same.
+- Docker: finds the SOCKS proxy plant recorded the same day: the files `.a4m2` in /tmp, /var/tmp, /dev/shm, /root and /opt and the pid file `/tmp/.a4m2.<port>.pid`, on the host and in container layers; a process named `.a4m*` (a warning) or `microsocks` (worth a look); a listener on port 31845; a container named `a4-<port>` or whose command fetches `:8899/d?p=` or prints `A4OK`. Windows: the port and the container. The existing check for a Docker API on TCP without TLS is unchanged.
+- Logs: requests from the user agent `WP-Extra/` and application passwords created through the REST API (worth a look).
 ## 1.2.0 - 6 December 2026
 - WordPress: finds the mahito kit (the plugin folder `Rostol` with its `velora_*_configuration.php` loaders and `kicau.php`, or any plugin file naming furinaraw.tech, its salt or its build key). Its web shell lets anyone in, so a hit is a warning.
 - WordPress: finds the HAXMANZ second stage of the haxcash plugin by its strings, the line it puts in front of PHP files (an upload back door keyed by `?k=` and a sign-in cookie thief in core files), its `.inspect_auth` and `.cache_` files and `~/.inspect_secret`.
