@@ -136,11 +136,11 @@ jobs:
           done
       - name: Docker proxy plant checks fire
         run: |
-          # Harmless stand-ins: a listener on the proxy's port and, on Linux, a copy of sleep running as /tmp/.a4m2.
+          # Harmless stand-ins: a listener on the proxy's port and, on Linux, sleep started under the name /tmp/.a4m2.
           python3 -m http.server 31845 >/dev/null 2>&1 &
           need="saves microsocks, a SOCKS proxy|Port 31845 is listening"
           if [ "$(uname)" = Linux ]; then
-            cp /bin/sleep /tmp/.a4m2 && /tmp/.a4m2 300 &
+            bash -c 'exec -a /tmp/.a4m2 sleep 300' &
             need="$need|has the name of the SOCKS proxy the Docker proxy plant starts"
             docker ps -a --format '{{.Names}}' 2>/dev/null | grep -q -x a4-31845 && need="$need|looks like the proxy plant we recorded"
           fi
