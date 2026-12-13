@@ -234,10 +234,30 @@ $winDropped = @($Dropped | Where-Object { $_[1] -match "^[A-Za-z]:\\" })
 foreach ($d in $winDropped) {
   if (Test-Path -LiteralPath $d[1]) { Warn "$($d[1]) exists. $($d[2]) attacker addresses created a file with this exact name on our decoy."; More "Do not run it. Check when it appeared and what created it." }
 }
-if ($Hashes.Count -eq 0) { Info "The list has no malware hashes at the moment." }
-else {
+# Besides our own captures (from the list): the 14 builds of the spider bot that the HoneypotFind project
+# (https://github.com/ryzetv7505/HoneypotFind, folder 21_ADB_Spider_Botnet) captured through Android debugging on
+# 9 December 2026. We did not capture these files ourselves; a match says so.
+$ThirdParty = @{}
+foreach ($l in @(
+  "dffaa3b6fc301eee556a645fedc16e37be496abaaae197ebfd0558956c9b12a6 x86_64",
+  "e43ec557b678021c6d3b1be53a36b4f1b3ac58fef34f0d2eb57dc66e768e96bf x86",
+  "eff2027356c914bbcbbd052e8c323ec74dd24d776fa147fa7d01ffb62124e691 aarch64",
+  "b682f73d6e52ba7a8e00b31b936dbcf2743ac47316e580ceeaae82a1d5be8568 armv7l",
+  "d0b993e243a17a4d690b80030d37e100f9ccce7cc99addc9d9adb77c34c49118 armv6l",
+  "73b6f74f75d46139b495817805b5440f8b5340a6879644ca70e9f2ccceea9319 armv5l",
+  "f67ee84f892e04997148415a2195ba374e539e57ff2173fe4bfb355a62245e21 armv4l",
+  "aa19f69b169c46ec7288cfa60a02164919986fb193f4d624f42421fc5f13bef0 mips",
+  "f5bb5c17ce9d228c3b30619fcdb14aa42a3c31b91b5010e4b66df1e9cd1a483f mipsel",
+  "2c5caaa2429215ebe372d9732220cbd0a3037fc167adf89c8b541903a9b99865 powerpc",
+  "99f2eda79812a4f20f4acaceb24f4b52353fa88aeea464c9d14d7d1c71d7b422 powerpc-440fp",
+  "0286c20415c10f4d454421938a52566a5b2489517c11b4b00706726a3fd1c026 sh4",
+  "20c703ad7985643f7d2614375f422a033aa5d0998fe4f1a3689ebd2c3d3087ef m68k",
+  "60b2109a67ea40d9b64d524d2f19491ada41dddabc3e2c2ca697f07996626a8b arc")) { $t = $l -split " "; $ThirdParty[$t[0]] = $t[1] }
+if ($Hashes.Count -eq 0) { Info "The list has no malware hashes of our own at the moment." }
+if ($ThirdParty.Count -gt 0) {
   $bad = New-Object System.Collections.Generic.HashSet[string]
   foreach ($h in $Hashes) { [void]$bad.Add($h[1].ToLower()) }
+  foreach ($k in $ThirdParty.Keys) { [void]$bad.Add($k) }
   $dirs = @($env:TEMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, (Join-Path $env:USERPROFILE "Downloads")) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
   $files = @(foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force | Where-Object { $_.Length -lt 20MB } | Select-Object -First 1000 })
   $hits = 0; $done = 0
@@ -245,9 +265,15 @@ else {
     $h = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
     if (-not $h) { continue }
     $done++
-    if ($bad.Contains($h.ToLower())) { $hits++; Warn "$($f.FullName) is a file our decoys captured from attackers (SHA-256 $($h.ToLower()))."; More "Do not run it. Disconnect the machine from the network and investigate how it arrived." }
+    if ($bad.Contains($h.ToLower())) {
+      $hits++
+      $own = @($Hashes | Where-Object { $_[1].ToLower() -eq $h.ToLower() }).Count -gt 0
+      if ($own -or -not $ThirdParty.ContainsKey($h.ToLower())) { Warn "$($f.FullName) is a file our decoys captured from attackers (SHA-256 $($h.ToLower()))." }
+      else { Warn "$($f.FullName) is the $($ThirdParty[$h.ToLower()]) build of the spider bot (SHA-256 $($h.ToLower())), as reported by the HoneypotFind project (github.com/ryzetv7505/HoneypotFind). We did not capture this file ourselves." }
+      More "Do not run it. Disconnect the machine from the network and investigate how it arrived."
+    }
   }
-  if ($hits -eq 0) { Ok "$done files compared with $($bad.Count) captured malware files: no match." }
+  if ($hits -eq 0) { Ok "$done files compared with $($Hashes.Count) captured malware files and $($ThirdParty.Count) reported by another researcher: no match." }
   More "Checked: your temporary folder, the Windows temporary folder, the Public folder and Downloads, three levels deep, files under 20 MB."
   More "The files our decoys have captured so far were built for Linux devices and Android, so a match on Windows would be unusual."
 }
@@ -580,6 +606,9 @@ if ($WebLines.Count -gt 0) {
     if ($asusGood -gt 0) { Warn "$asusText, $asusGood answered with success."; More "This web server is not an ASUS router, so a success is most likely its normal page. If it is, install the current firmware and turn AiCloud off." }
     else { Look "$asusText, none answered with success. Our decoys recorded the same requests." }
   }
+  # The spider bot's flood module sends the user agent Spider-UA (reported by the HoneypotFind project).
+  $sua = @($WebLines | Where-Object { $_.Count -gt 5 -and $_[5] -eq "Spider-UA" }).Count
+  if ($sua -gt 0) { Look "$sua requests in the log come from the user agent Spider-UA, which the spider bot's flood module sends (reported by the HoneypotFind project, github.com/ryzetv7505/HoneypotFind). Block the addresses or ask your host for flood protection." }
   # ARTEX, the autonomous AI attack platform (paper of 9 December): user agents its code sends (artex-enrich/,
   # Mozilla/5.0 (spa-api-recon)) or a model picked during a run (ARTEX-recon/1.0), and made-up files named artex_probe_.
   $artex = @($WebLines | Where-Object { ($_.Count -gt 5 -and $_[5] -match "artex|spa-api-recon") -or $_[4] -match "artex_probe" })

@@ -325,25 +325,52 @@ fi
 
 # ---- 4. hashes ---------------------------------------------------------------------------------------
 head1 "4. Files in temporary folders, against captured malware"
-if [ ! -s "$WORK/hashes" ]; then info "The list has no malware hashes at the moment."
-elif [ -z "$HASHER" ]; then skip "Neither sha256sum, shasum nor openssl is installed, so files could not be compared."
+# Besides our own captures (from the list): the 14 builds of the spider bot that the HoneypotFind project
+# (https://github.com/ryzetv7505/HoneypotFind, folder 21_ADB_Spider_Botnet) captured through Android debugging on
+# 9 December 2026. We did not capture these files ourselves; a match says so.
+cat > "$WORK/thirdparty" <<'EOF'
+dffaa3b6fc301eee556a645fedc16e37be496abaaae197ebfd0558956c9b12a6	x86_64
+e43ec557b678021c6d3b1be53a36b4f1b3ac58fef34f0d2eb57dc66e768e96bf	x86
+eff2027356c914bbcbbd052e8c323ec74dd24d776fa147fa7d01ffb62124e691	aarch64
+b682f73d6e52ba7a8e00b31b936dbcf2743ac47316e580ceeaae82a1d5be8568	armv7l
+d0b993e243a17a4d690b80030d37e100f9ccce7cc99addc9d9adb77c34c49118	armv6l
+73b6f74f75d46139b495817805b5440f8b5340a6879644ca70e9f2ccceea9319	armv5l
+f67ee84f892e04997148415a2195ba374e539e57ff2173fe4bfb355a62245e21	armv4l
+aa19f69b169c46ec7288cfa60a02164919986fb193f4d624f42421fc5f13bef0	mips
+f5bb5c17ce9d228c3b30619fcdb14aa42a3c31b91b5010e4b66df1e9cd1a483f	mipsel
+2c5caaa2429215ebe372d9732220cbd0a3037fc167adf89c8b541903a9b99865	powerpc
+99f2eda79812a4f20f4acaceb24f4b52353fa88aeea464c9d14d7d1c71d7b422	powerpc-440fp
+0286c20415c10f4d454421938a52566a5b2489517c11b4b00706726a3fd1c026	sh4
+20c703ad7985643f7d2614375f422a033aa5d0998fe4f1a3689ebd2c3d3087ef	m68k
+60b2109a67ea40d9b64d524d2f19491ada41dddabc3e2c2ca697f07996626a8b	arc
+EOF
+if [ -z "$HASHER" ]; then skip "Neither sha256sum, shasum nor openssl is installed, so files could not be compared."
 else
-  awk -F '\t' '{print $2}' "$WORK/hashes" > "$WORK/hashlist"
+  { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty"; } > "$WORK/hashlist"
   : > "$WORK/files"
   for d in /tmp /var/tmp /dev/shm /mnt /run/user /data/local/tmp; do
     [ -d "$d" ] && find "$d" -xdev -maxdepth 3 -type f -size -20000k 2>/dev/null | head -n 4000 >> "$WORK/files"
   done
+  # Where the spider installers save the bot: /dev/.sp, or .s<process number> in the first writable of these folders.
+  for d in /dev /usr/bin /usr/sbin /bin /sbin /var/run; do
+    for f in "$d/.sp" "$d"/.s[0-9]*; do [ -f "$f" ] && echo "$f" >> "$WORK/files"; done
+  done
+  sort -u "$WORK/files" > "$WORK/files.u"
   : > "$WORK/hashed"
-  while IFS= read -r f; do $HASHER "$f" 2>/dev/null | sed 's/ \*/  /' >> "$WORK/hashed"; done < "$WORK/files"
+  while IFS= read -r f; do $HASHER "$f" 2>/dev/null | sed 's/ \*/  /' >> "$WORK/hashed"; done < "$WORK/files.u"
   if grep -F -f "$WORK/hashlist" "$WORK/hashed" > "$WORK/hashhits" 2>/dev/null && [ -s "$WORK/hashhits" ]; then
     while read -r h f; do
-      warn "$f is a file our decoys captured from attackers (SHA-256 $h)."
+      if awk -F '\t' -v h="$h" '$2 == h {f = 1} END {exit !f}' "$WORK/hashes"; then
+        warn "$f is a file our decoys captured from attackers (SHA-256 $h)."
+      else
+        warn "$f is the $(awk -F '\t' -v h="$h" '$1 == h {print $2}' "$WORK/thirdparty") build of the spider bot (SHA-256 $h), as reported by the HoneypotFind project (github.com/ryzetv7505/HoneypotFind). We did not capture this file ourselves."
+      fi
       more "Do not run it. Disconnect the machine from the network and investigate how it arrived."
     done < "$WORK/hashhits"
   else
-    ok "$(count "$WORK/hashed") files compared with $(count "$WORK/hashlist") captured malware files: no match."
+    ok "$(count "$WORK/hashed") files compared with $(count "$WORK/hashes") captured malware files and $(count "$WORK/thirdparty") reported by another researcher: no match."
   fi
-  more "Checked: /tmp, /var/tmp, /dev/shm, /mnt and similar folders, three levels deep, files under 20 MB that this account can read."
+  more "Checked: /tmp, /var/tmp, /dev/shm, /mnt and similar folders, three levels deep, files under 20 MB that this account can read, and the spider bot's hidden file names."
 fi
 
 # ---- 5. malware servers ------------------------------------------------------------------------------
@@ -676,6 +703,26 @@ if [ -f /etc/cert.pem.1 ] && [ -r /etc/cert.pem.1 ]; then
     *) look "/etc/cert.pem.1 does not start like a certificate. The ASUS AiCloud exploit chain writes a script there; read the file." ;;
   esac
 fi
+# Third-party report (HoneypotFind, 21_ADB_Spider_Botnet): the bot's spreading module writes its script to /tmp/.fsb and
+# runs it, its installer over Android debugging saves the bot as .s<process number>, and the bot carries the miner
+# banner spiderminer/2.0-xmr. We did not capture the bot ourselves.
+if [ -f /tmp/.fsb ]; then
+  warn "/tmp/.fsb exists: the spider bot's spreading module writes its script to this file and runs it (reported by the HoneypotFind project, github.com/ryzetv7505/HoneypotFind)."
+  more "Read it, then look for /dev/.sp and a process with SPIDER_NAME in its environment. Paper: $BASE/en/research/malware-analysis/spider-self-spreading-bot-delivery/"
+fi
+for d in /dev /usr/bin /usr/sbin /bin /sbin /var/run /var/tmp /tmp; do
+  for f in "$d/.sp" "$d"/.s[0-9]*; do
+    [ -f "$f" ] || continue
+    n="${f##*/}"; n="${n#.s}"
+    [ "$n" = p ] || case "$n" in *[!0-9]*) continue ;; esac
+    if grep -a -q -F 'spiderminer/' "$f" 2>/dev/null; then
+      warn "$f carries the text spiderminer/, the miner banner of the spider bot (reported by the HoneypotFind project)."
+      more "Kill any process started from it and delete it. Paper: $BASE/en/research/malware-analysis/spider-self-spreading-bot-delivery/"
+    elif [ "$n" != p ] && [ "$(magic "$f")" = 7f454c46 ]; then
+      warn "$f is a program under a hidden name .s<number>: the spider bot's installer over Android debugging saves the bot this way (reported by the HoneypotFind project); loaders of other families use similar names."
+    fi
+  done
+done
 
 # Processes. Linux: /proc. A real kernel thread has no program file and no command line.
 KTHREAD='^(kworker|ksoftirqd|kthreadd|kswapd|ksmd|migration/|rcu_|kblockd|khugepaged|kdevtmpfs|jbd2/|kcompactd|kauditd|khungtaskd|oom_reaper|writeback|kintegrityd|irq/|cpuhp/)'
@@ -1065,6 +1112,9 @@ EOF
   # The client that planted the admin-hiding plugin on our decoy names itself WP-Extra/<version>.
   N="$(grep -c -F '"WP-Extra/' "$WORK/web" 2>/dev/null || true)"
   [ "${N:-0}" -gt 0 ] 2>/dev/null && { look "$N requests in the log come from the user agent WP-Extra/, the client that planted the admin-hiding plugin on our decoy on 7 December."; more "Section 9 looks for the plugin; also list your users from the database and revoke application passwords you did not create."; }
+  # The spider bot's flood module sends the user agent Spider-UA (reported by the HoneypotFind project).
+  N="$(awk -F '"' '$6 == "Spider-UA"' "$WORK/web" | wc -l | tr -d ' ')"
+  [ "$N" -gt 0 ] && look "$N requests in the log come from the user agent Spider-UA, which the spider bot's flood module sends (reported by the HoneypotFind project, github.com/ryzetv7505/HoneypotFind). Block the addresses or ask your host for flood protection."
   # ARTEX, the autonomous AI attack platform (paper of 9 December): user agents its code sends (artex-enrich/,
   # Mozilla/5.0 (spa-api-recon)) or a model picked during a run (ARTEX-recon/1.0), and made-up files named artex_probe_.
   awk -F '"' 'tolower($6) ~ /artex|spa-api-recon/ || $2 ~ /artex_probe/' "$WORK/web" > "$WORK/artex"
