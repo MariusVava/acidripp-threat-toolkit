@@ -262,17 +262,19 @@ jobs:
         run: |
           # Harmless stand-ins for the processes: a listener on Panchan's peer port and, on Linux, sleep started from a
           # hidden folder under the name sshd, a copy of bash in /tmp with one long argument, and sleep with SPIDER_NAME set.
-          python3 -m http.server 1919 >/dev/null 2>&1 &
+          python3 -m http.server 1919 --bind 0.0.0.0 >/dev/null 2>&1 &
           need="$NEW_CHECKS"
           if [ "$(uname)" = Linux ]; then
-            mkdir -p "$HOME/.2369199732800247336" && cp /bin/sleep "$HOME/.2369199732800247336/sshd"
-            bash -c 'cd "$HOME/.2369199732800247336" && exec -a sleep ./sshd 300' &
+            # a copy of bash, not sleep: Ubuntu's sleep can be a multi-call program that refuses another file name
+            mkdir -p "$HOME/.2369199732800247336" && cp /bin/bash "$HOME/.2369199732800247336/sshd"
+            "$HOME/.2369199732800247336/sshd" -c 'sleep 300; :' &
             cp /bin/bash /tmp/gyoYTOq7g0
             /tmp/gyoYTOq7g0 -c 'sleep 300; :' "$(head -c 600 /dev/zero | tr '\0' A)" &
             SPIDER_NAME=selfrep bash -c 'exec -a sleep sleep 300' &
             need="$(printf '%s\n%s' "$NEW_CHECKS" "$NEW_CHECKS_LINUX")"
           fi
-          sleep 2
+          i=0; until nc -z 127.0.0.1 1919 2>/dev/null || [ $i -ge 30 ]; do sleep 1; i=$((i + 1)); done
+          sleep 1
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
           printf '%s\n' "$out" | sed -n '/== 8\./,/== 11\./p'
           printf '%s\n' "$need" | while IFS= read -r n; do
