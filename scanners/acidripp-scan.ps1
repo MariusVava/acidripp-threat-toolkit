@@ -10,7 +10,8 @@
 #   5. secret files left inside web folders, from the list of files attackers ask websites for
 #   6. the machine's own logs, against the addresses that attacked us
 #   7. signs and settings of the attacks we recorded: databases, WinRM, WordPress, Docker (and plants left there)
-#   8. traces of those attacks in the machine's own logs: password guessing, exploit requests, database ransom
+#   8. traces of those attacks in the machine's own logs: password guessing, exploit requests, AI agent marks,
+#      database ransom
 #   9. passwords in this machine's setting files, against the passwords attackers tried on our decoys
 #
 # What it does not do: it changes nothing, installs nothing, and sends nothing about this machine anywhere.
@@ -33,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.3.0"
+$Version = "1.4.0"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -381,16 +382,25 @@ else {
     $pathSet = New-Object System.Collections.Generic.HashSet[string] ([StringComparer]::OrdinalIgnoreCase)
     foreach ($p in $Paths) { [void]$pathSet.Add($p[1]) }
     $rx = @(foreach ($x in $Exploits) { if ($x.Count -lt 6 -or $x[5] -ne "product") { try { [pscustomobject]@{ Cve = $x[1]; Product = $x[2]; Rx = New-Object Regex ($x[3]); Total = 0; Good = 0 } } catch { } } })
-    $visitors = New-Object System.Collections.Generic.HashSet[string]; $pathHits = @{}
+    # Besides the list, the cloud key and build files the stolen-secrets checkers asked our sites for by name since
+    # 10 December (Google Cloud key files, GitHub Actions and GitLab CI files, the Symfony phpinfo page).
+    $secretRx = New-Object Regex ('(gcpkey|gcp[-_]key|service[-_]account|application_default_credentials)[^/]*\.json$|/\.github/workflows/[^/]+\.ya?ml$|/\.gitlab-ci\.yml$|/_profiler/phpinfo', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $visitors = New-Object System.Collections.Generic.HashSet[string]; $pathHits = @{}; $pathAddr = @{}
+    $servedTo = New-Object System.Collections.Generic.HashSet[string]
     foreach ($w in $WebLines) {
       if ($w[0]) { [void]$visitors.Add($w[0]) }
-      if ($pathSet.Contains($w[4]) -and $w[3].StartsWith("2")) { $pathHits[$w[4]] = 1 + [int]$pathHits[$w[4]] }
+      if ($w[3].StartsWith("2") -and ($pathSet.Contains($w[4]) -or $secretRx.IsMatch($w[4]))) {
+        $pathHits[$w[4]] = 1 + [int]$pathHits[$w[4]]
+        if (-not $pathAddr.ContainsKey($w[4])) { $pathAddr[$w[4]] = New-Object System.Collections.Generic.HashSet[string] }
+        [void]$pathAddr[$w[4]].Add($w[0]); [void]$servedTo.Add($w[0])
+      }
       foreach ($r in $rx) { if ($r.Rx.IsMatch($w[2])) { $r.Total++; if ($w[3].StartsWith("2")) { $r.Good++ } } }
     }
     $n = @($visitors | Where-Object { $Addr.Contains($_) }).Count
     Info "$n of the addresses that attacked us also visited this web server ($($WebLines.Count) log lines, $($visitors.Count) visitor addresses)."
     if ($pathHits.Count -gt 0) {
-      foreach ($k in $pathHits.Keys) { Warn "This web server answered $($pathHits[$k]) requests for $k with success. That is one of the files attackers ask websites for." }
+      foreach ($k in $pathHits.Keys) { Warn "This web server answered $($pathHits[$k]) requests for $k with success, to $($pathAddr[$k].Count) different addresses. That is one of the files attackers ask websites for." }
+      More "In all, $($servedTo.Count) different addresses were served at least one of these files. On our decoys stolen-secrets checkers used such files within seconds."
       More "Open that address yourself. If it returns the real file, move it out of the web folder and change every secret in it."
     } else { Ok "No request for a file attackers look for was answered with success." }
     $seenAny = $false
@@ -452,6 +462,14 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     }
   }
 }
+# P2PInfect (13 December) pushes a Windows build too; its text and Unit 42's report name a firewall rule "Microsoft Sync".
+foreach ($rule in @(Get-NetFirewallRule -DisplayName "Microsoft Sync" -ErrorAction SilentlyContinue)) {
+  $prog = [string](($rule | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue).Program)
+  $port = [string](($rule | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue).LocalPort)
+  $msg = "A firewall rule is named ""Microsoft Sync"" (direction $($rule.Direction), program $prog, port $port). P2PInfect, whose Windows build was pushed to our decoy on 13 December, names its firewall rule exactly so."
+  if ($prog -match "\\(Temp|AppData|Users\\Public|ProgramData)\\") { Warn "$msg The program sits in a folder malware writes to." } else { Look $msg }
+  More "If you did not create it, find the program it allows and the account that added it (we did not run the Windows build, so where it puts its files is not known to us). Paper: $Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+}
 # PowerShell's own log keeps suspicious script blocks even without extra logging. The WinRM attacker on our decoy ran these.
 if ($IsAdmin) {
   $ps = @(Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-PowerShell/Operational"; Id = 4104; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 5000)
@@ -511,7 +529,7 @@ foreach ($r in $wpRoots) {
   }
   Info "WordPress found in $r. Attackers guessed the admin password through wp-login.php and xmlrpc.php on our decoy (admin/admin, the site name), then published posts or uploaded a plugin."
 }
-if ((Flagged) -eq $before) { Ok "No MySQL, SQL Server, Redis, Docker, PowerShell or WordPress sign of the attacks we recorded." }
+if ((Flagged) -eq $before) { Ok "No MySQL, SQL Server, Redis, Docker, firewall rule, PowerShell or WordPress sign of the attacks we recorded." }
 
 # ---- 8. traces in the logs -----------------------------------------------------------------------------
 Head "8. Traces of the attacks we recorded in this machine's logs"
@@ -538,7 +556,8 @@ if ($WebLines.Count -gt 0) {
     @("EDB-25978", "Netgear DGN1000 router", "/setup\.cgi\?next_file="), @("D-Link-UPnP", "D-Link router UPnP", "/soap\.cgi\?service=WANIPConn1"),
     @("CVE-2016-10372", "Eir D1000 router (TR-064)", "/UD/act\?1"), @("DVR-language", "CCTV recorder 'language' injection", "/language/[A-Za-z]+(\$|%24)(\{|%7[Bb])IFS"),
     @("Mozi", "Mozi bot download", "Mozi\.[am7]"), @("Boa-formSysCmd", "Realtek Boa router panel (dvrHelper / jkl bot)", "/boaform/admin/form"),
-    @("spider-webapi", "router API injection of the spider bot", "/cgi-bin/webapi"), @("CVE-2019-17558", "Apache Solr template injection", "/solr/[^ ]*/(config|select\?[^ ]*v\.template)"),
+    @("spider-webapi", "router API injection of the spider bot", "/cgi-bin/webapi"), @("CVE-2019-17558", "Apache Solr Velocity template injection", "/solr/[^ ]*/(config|select\?[^ ]*v\.template)"),
+    @("CVE-2024-29895", "Cacti cmd_realtime.php command injection", "/cmd_realtime\.php"),
     @("CVE-2020-14882", "Oracle WebLogic console", "console\.portal|%252e%252e%252fconsole"), @("CVE-2019-15107", "Webmin", "/password_change\.cgi"),
     @("OpenWebUI-signup", "Open WebUI first-account takeover", "/api/v1/auths/signup"), @("CVE-2026-78003", "Mailgun for WordPress", "admin-ajax\.php\?action=add_list"),
     @("CVE-2021-36260", "Hikvision camera", "/SDK/webLanguage"), @("CVE-2025-31324", "SAP Visual Composer upload", "/developmentserver/metadatauploader"),
@@ -552,6 +571,21 @@ if ($WebLines.Count -gt 0) {
     if ($total -eq 0) { continue }
     if ($good -gt 0) { Warn "$($x[0]) ($($x[1])): $total requests in the log, $good answered with success."; More "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm." }
     else { Look "$($x[0]) ($($x[1])): $total requests in the log, none answered with success. Our decoys recorded the same requests." }
+  }
+  # The ASUS AiCloud chain uses made-up request methods (SETROOTCERTIFICATE, then APPLYAPP) on the path /favicon.ico/.
+  $asus = @($WebLines | Where-Object { $_[1] -eq "SETROOTCERTIFICATE" -or $_[1] -eq "APPLYAPP" -or $_[4] -eq "/favicon.ico/" })
+  if ($asus.Count -gt 0) {
+    $asusGood = @($asus | Where-Object { $_[3].StartsWith("2") }).Count
+    $asusText = "ASUS-AiCloud (ASUS AiCloud chain that public reporting ties to CVE-2025-2492 and CVE-2024-12912, used to install the spider bot): $($asus.Count) requests in the log"
+    if ($asusGood -gt 0) { Warn "$asusText, $asusGood answered with success."; More "This web server is not an ASUS router, so a success is most likely its normal page. If it is, install the current firmware and turn AiCloud off." }
+    else { Look "$asusText, none answered with success. Our decoys recorded the same requests." }
+  }
+  # ARTEX, the autonomous AI attack platform (paper of 9 December): user agents its code sends (artex-enrich/,
+  # Mozilla/5.0 (spa-api-recon)) or a model picked during a run (ARTEX-recon/1.0), and made-up files named artex_probe_.
+  $artex = @($WebLines | Where-Object { ($_.Count -gt 5 -and $_[5] -match "artex|spa-api-recon") -or $_[4] -match "artex_probe" })
+  if ($artex.Count -gt 0) {
+    Look "$($artex.Count) requests from $(@($artex | ForEach-Object { $_[0] } | Sort-Object -Unique).Count) addresses carry marks of ARTEX, the autonomous AI attack platform (a user agent naming artex or spa-api-recon, or a probe file artex_probe_). Anyone can type the name: our reading is an AI agent run, most likely ARTEX."
+    More "On our decoy such a run took a .git folder, used the secrets in it and looked around after logging in. Check what those addresses were served (section 6) and change any secret they could read. Paper: $Base/en/research/malware-analysis/artex-autonomous-ai-attack-platform/"
   }
   # WordPress: many failed sign-ins (200) then one that worked (302); plugin uploads; XML-RPC guessing.
   $wpFail = @{}; $wpWin = @{}; $xml = @{}; $uploads = 0
@@ -580,6 +614,14 @@ if ($WebLines.Count -gt 0) {
   $pathSet2 = @{}; foreach ($p in $Paths) { $pathSet2[$p[1].ToLower()] = $true }
   foreach ($w in $WebLines) { if ($w[3].StartsWith("2") -and $pathSet2.ContainsKey($w[4].ToLower())) { $secretIps[$w[0]] = $true } }
   foreach ($a in $Accepted) { if ($secretIps.ContainsKey($a[0])) { Warn "$($a[0]) was served a secret file by this web server and also signed in as '$($a[1])'. On our decoys stolen keys were used within seconds this way." } }
+}
+# PowerShell's command history: commands ending in echo ___DONE_<number>___, the end-of-output marker of the AI agent
+# that named itself ARTEX on our decoy. Other users' histories need administrator rights.
+$hist = @(Get-ChildItem -Path "C:\Users\*\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\*_history.txt" -File -Force -ErrorAction SilentlyContinue)
+$doneHist = @($hist | Where-Object { Select-String -LiteralPath $_.FullName -Pattern "echo ___DONE_[0-9]+___" -Quiet } | ForEach-Object { $_.FullName })
+if ($doneHist.Count -gt 0) {
+  Look "Commands ending in echo ___DONE_<number>___ were run here. The AI agent that named itself ARTEX marked the end of each command's output this way after logging in to our decoy; other tools print such markers too, so this is a possible AI agent, not proof."
+  More ("Found in: " + ($doneHist -join ", "))
 }
 if ((Flagged) -gt $before) { }
 elseif ($IsAdmin -or $WebLines.Count -gt 0) { Ok "No guessing wave, guessed sign-in or exploit request of the kinds we recorded in the logs read." }

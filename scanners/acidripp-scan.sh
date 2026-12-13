@@ -11,9 +11,11 @@
 #   5. connections and start-up entries that mention the servers captured malware takes orders from
 #   6. secret files left inside web folders, from the list of files attackers ask websites for
 #   7. the machine's own logs, against the addresses that attacked us
-#   8. signs the malware families we caught leave on a machine: files, processes, connections, start-up entries
+#   8. signs the malware families we caught leave on a machine: files, processes, connections, start-up entries,
+#      hidden libraries and renamed tools
 #   9. settings those attacks rely on: databases, Redis, Docker, screen sharing, WordPress (and plants left there)
-#  10. traces of those attacks in the machine's own logs: password guessing, exploit requests, database ransom
+#  10. traces of those attacks in the machine's own logs and shell histories: password guessing, exploit requests,
+#      AI agent marks, worm commands, database ransom
 #  11. passwords in this machine's setting files, against the passwords attackers tried on our decoys
 #
 # What it does not do: it changes nothing, installs nothing, and sends nothing about this machine anywhere.
@@ -27,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.3.0"
+VERSION="1.4.0"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -461,13 +463,21 @@ if [ ! -s "$WORK/addr" ]; then skip "The address list could not be downloaded.";
     awk '{print $1}' "$WORK/web" | sort -u > "$WORK/webips"
     N="$(grep -F -x -c -f "$WORK/addr" "$WORK/webips" 2>/dev/null || true)"
     info "${N:-0} of the addresses that attacked us also visited this web server ($(count "$WORK/web") log lines, $(count "$WORK/webips") visitor addresses)."
-    # secret files this server answered with success
+    # secret files this server answered with success, and to how many addresses. Besides the list, the cloud key and
+    # build files the stolen-secrets checkers asked our sites for by name since 10 December (Google Cloud key files,
+    # GitHub Actions and GitLab CI files, the Symfony phpinfo page), wherever they sit in the path.
     awk -F '\t' '{print $2}' "$WORK/paths" > "$WORK/pathlist"
-    awk 'NR == FNR {p[$1] = 1; next} { u = $7; sub(/\?.*/, "", u); if ((u in p) && $9 ~ /^2/) c[u]++ } END { for (k in c) print c[k] "\t" k }' "$WORK/pathlist" "$WORK/web" | sort -rn > "$WORK/pathhits"
+    awk 'NR == FNR {p[$1] = 1; next} { u = $7; sub(/\?.*/, "", u)
+        if ($9 !~ /^2/) next
+        if (!(u in p) && u !~ /(gcpkey|gcp[-_]key|service[-_]account|application_default_credentials)[^\/]*\.json$|\/\.github\/workflows\/[^\/]+\.ya?ml$|\/\.gitlab-ci\.yml$|\/_profiler\/phpinfo/) next
+        c[u]++; if (!((u, $1) in s)) { s[u, $1] = 1; a[u]++ } all[$1] = 1 }
+      END { for (k in c) print c[k] "\t" a[k] "\t" k; n = 0; for (k in all) n++; if (n) print "0\t" n "\t*" }' "$WORK/pathlist" "$WORK/web" | sort -rn > "$WORK/pathhits"
     if [ -s "$WORK/pathhits" ]; then
-      while IFS="$TAB" read -r n path; do
-        warn "This web server answered $n requests for $path with success. That is one of the files attackers ask websites for."
+      while IFS="$TAB" read -r n na path; do
+        [ "$path" = "*" ] && continue
+        warn "This web server answered $n requests for $path with success, to $na different addresses. That is one of the files attackers ask websites for."
       done < "$WORK/pathhits"
+      more "In all, $(awk -F '\t' '$3 == "*" {print $2}' "$WORK/pathhits") different addresses were served at least one of these files. On our decoys stolen-secrets checkers used such files within seconds."
       more "Open that address yourself. If it returns the real file, move it out of the web folder and change every secret in it."
       more "(Some sites answer every address with a normal page; then this is a false alarm.)"
     else ok "No request for a file attackers look for was answered with success."; fi
@@ -516,7 +526,7 @@ Netlink.m	Mozi
 gpon80	Mozi (GPON router exploit)
 huawei	Mozi (Huawei router exploit)
 .oxy	the Huawei router exploit we recorded on 4 December
-.sp	the "spider" bot
+.sp	the "spider" bot (its installer saves it as /dev/.sp)
 liblx.so	the DNS-steered bot
 exp.so	the Redis rogue-server attack
 dumpcap	cozykoala (it renames itself after a network tool)
@@ -575,6 +585,98 @@ for f in /tmp/.a4m2 /var/tmp/.a4m2 /dev/shm/.a4m2 /root/.a4m2 /opt/.a4m2 /tmp/.a
   more "Strangers can route their traffic through this machine. Remove the container that made it, kill the .a4m2 process and close the Docker API. Paper: $BASE/en/research/malware-analysis/wordpress-admin-hiding-plugin-docker-socks-proxy/"
 done
 
+# Panchan, the Go SSH worm and miner (8 to 13 December): it logs in with a guessed root password, uploads itself over
+# SFTP as 'sshd' into a hidden folder named with a long number in the login folder, starts it with nohup, and settles
+# as /bin/systemd-worker with a service of the same name. A real sshd is everywhere, so the name alone is never enough:
+# these checks look at the place, the file type and the hash.
+PANCHAN="$BASE/en/research/malware-analysis/panchan-ssh-worm-cut-at-10-mib/"
+: > "$WORK/seenfiles"
+first_of() {  # true the first time a file is met: /bin and /usr/bin are often the same folder
+  while IFS= read -r g; do [ "$1" -ef "$g" ] && return 1; done < "$WORK/seenfiles"
+  echo "$1" >> "$WORK/seenfiles"
+}
+for f in /bin/systemd-worker /usr/bin/systemd-worker /lib/systemd/system/systemd-worker.service /usr/lib/systemd/system/systemd-worker.service \
+         /etc/systemd/system/systemd-worker.service /tmp/.jpecggmkwmcssjj; do
+  [ -e "$f" ] || continue
+  first_of "$f" || continue
+  warn "$f exists: Panchan, the SSH worm and miner we caught on 8 and 10 December, settles under this name or works in this folder. No real Linux component is called systemd-worker."
+  more "Stop it (systemctl disable --now systemd-worker), kill its processes, delete its files, and treat every SSH key and password on the machine as stolen. Paper: $PANCHAN"
+done
+for d in /root /var/root /home/* /Users/* "$HOME"; do [ -d "$d" ] && echo "$d"; done | sort -u | while IFS= read -r d; do
+  for f in "$d/sshd" "$d"/.[0-9]*/sshd; do
+    [ -f "$f" ] || continue
+    case "$f" in
+      "$d/sshd") where="a login folder" ;;
+      *) n="${f%/sshd}"; n="${n##*/.}"
+         case "$n" in *[!0-9]*) continue ;; esac
+         [ "${#n}" -ge 10 ] || continue
+         where="a hidden folder named with a long number" ;;
+    esac
+    hit=""
+    if [ -n "$HASHER" ] && [ -s "$WORK/hashes" ]; then
+      h="$($HASHER "$f" 2>/dev/null | awk '{print $1}')"
+      [ -n "$h" ] && awk -F '\t' -v h="$h" '$2 == h {f = 1} END {exit !f}' "$WORK/hashes" && hit=" It is a file our decoys captured (SHA-256 $h)."
+    fi
+    if [ -n "$hit" ] || [ "$(magic "$f")" = 7f454c46 ]; then
+      warn "$f is a program named sshd in $where. Panchan uploads itself this way after a guessed root password; the real SSH server is /usr/sbin/sshd.$hit"
+      more "Do not run it. Kill any process started from it, delete it, then follow the clean-up in the paper: $PANCHAN"
+    else
+      look "$f is a file named sshd in $where. Panchan uploads itself under this name; read what it is."
+    fi
+  done
+done
+[ -e /etc/systemd/system/multi-user.target.wants/systemd-worker.service ] && warn "/etc/systemd/system/multi-user.target.wants/systemd-worker.service exists: Panchan's service is switched on at every boot."
+
+# P2PInfect, the Rust peer-to-peer worm (13 December): pushed over SSH as root in Linux, Windows and ARM builds under
+# fixed names in /tmp; its firewall script renames wget and curl; it hides through /lib/libs.so.1 in /etc/ld.so.preload.
+P2P="$BASE/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+for f in /usr/bin/wgbtx /usr/bin/clbtx /bin/wgbtx /bin/clbtx; do
+  [ -e "$f" ] || continue
+  first_of "$f" || continue
+  warn "$f exists: P2PInfect's firewall script renames wget to wgbtx and curl to clbtx, then flushes the firewall rules."
+  more "After removing the worm, put the tools back (mv /usr/bin/wgbtx /usr/bin/wget; mv /usr/bin/clbtx /usr/bin/curl) and restore your firewall rules. Paper: $P2P"
+done
+for f in /lib/libs.so.1 /usr/lib/libs.so.1 /lib64/libs.so.1 /usr/lib64/libs.so.1 /root/.lib/libs.so.1 /home/*/.lib/libs.so.1; do
+  [ -e "$f" ] || continue
+  first_of "$f" || continue
+  warn "$f exists: P2PInfect's hiding library has this name (it hooks folder listings and hides its ports)."
+  more "While it is loaded, the tools on this machine may hide the worm from you. Remove it from a rescue system or with a statically linked busybox first. Paper: $P2P"
+done
+if [ -s /etc/ld.so.preload ] && grep -q -E -v '^[[:space:]]*(#|$)' /etc/ld.so.preload 2>/dev/null; then
+  if grep -q -F 'libs.so.1' /etc/ld.so.preload; then
+    warn "/etc/ld.so.preload loads libs.so.1 into every program: P2PInfect's hiding library, set up system-wide."
+  else
+    look "/etc/ld.so.preload loads $(grep -E -v '^[[:space:]]*(#|$)' /etc/ld.so.preload | head -n 3 | tr '\n' ' ')into every program. On a normal server the file is missing or empty; hiding libraries of malware use it, P2PInfect's among them. Make sure you know what it is."
+  fi
+fi
+for f in /root/.bashrc /home/*/.bashrc /Users/*/.bashrc "$HOME/.bashrc"; do [ -r "$f" ] && echo "$f"; done | sort -u | while IFS= read -r f; do
+  grep -v '^[[:space:]]*#' "$f" 2>/dev/null | grep -q 'LD_PRELOAD' || continue
+  if grep -q -F 'libs.so.1' "$f"; then warn "$f preloads libs.so.1 (LD_PRELOAD): P2PInfect's hiding library, loaded for that user."
+  else look "$f sets LD_PRELOAD, which loads a library into every program that user starts. Malware hides this way (P2PInfect does it through .bashrc); make sure it is yours."; fi
+done
+for n in linux windows arm_linux miner winminer; do
+  f="/tmp/$n"
+  if [ -e "${f}_sign" ]; then
+    warn "${f}_sign exists: P2PInfect keeps each build it serves to other members ($n) next to a signature file with this name."
+    more "Paper: $P2P"
+  elif [ -f "$f" ]; then
+    case "$(magic "$f")" in
+      7f454c46*|4d5a*) warn "$f is a program under a name P2PInfect gives the builds it stores for other members (linux, windows, arm_linux, miner, winminer). Paper: $P2P" ;;
+      *) look "$f exists. P2PInfect stores its builds in /tmp under this name; this one is not a program, so it is probably harmless." ;;
+    esac
+  fi
+done
+
+# spider (2 to 11 December): on an ASUS router the AiCloud chain writes the installer into /etc/cert.pem.1 and runs it.
+if [ -f /etc/cert.pem.1 ] && [ -r /etc/cert.pem.1 ]; then
+  case "$(head -c 2 /etc/cert.pem.1 2>/dev/null)" in
+    "#!") warn "/etc/cert.pem.1 holds a shell script instead of a certificate: the ASUS AiCloud chain (SETROOTCERTIFICATE, then APPLYAPP) writes its script there and runs it. The spider bot reached our decoys this way."
+          more "Read the script, kill any process started from /dev/.sp, delete both, install the current router firmware and turn AiCloud off if you do not use it. Paper: $BASE/en/research/malware-analysis/spider-self-spreading-bot-delivery/" ;;
+    "--") ;;   # -----BEGIN CERTIFICATE-----
+    *) look "/etc/cert.pem.1 does not start like a certificate. The ASUS AiCloud exploit chain writes a script there; read the file." ;;
+  esac
+fi
+
 # Processes. Linux: /proc. A real kernel thread has no program file and no command line.
 KTHREAD='^(kworker|ksoftirqd|kthreadd|kswapd|ksmd|migration/|rcu_|kblockd|khugepaged|kdevtmpfs|jbd2/|kcompactd|kauditd|khungtaskd|oom_reaper|writeback|kintegrityd|irq/|cpuhp/)'
 : > "$WORK/procfind"; NOEXE=0; UPDATED=""; DOCKTCP=0
@@ -588,6 +690,12 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
     if [ -z "$cmd" ] && { [ "$pid" = 2 ] || [ "$ppid" = 2 ]; }; then continue; fi   # a kernel thread
     exe="$(readlink "$p/exe" 2>/dev/null || true)"
     [ -n "$exe" ] || NOEXE=$((NOEXE + 1))
+    # spider's installer starts the bot as SPIDER_NAME=selfrep /dev/.sp; the setting stays in its environment
+    # unless the bot clears it. Other users' environments need administrator rights. Entries are split at the zero
+    # bytes only, so a value that merely contains the text (a line inside another setting) does not count.
+    if [ -r "$p/environ" ] && tr '\n\0' ' \n' < "$p/environ" 2>/dev/null | grep -q '^SPIDER_NAME='; then
+      echo "W	Process $pid ($comm) carries the setting SPIDER_NAME in its environment: the spider bot's installer starts it as SPIDER_NAME=selfrep /dev/.sp.	$exe" >> "$WORK/procfind"; continue
+    fi
     case "$comm" in
       "["*) echo "W	Process $pid is named '$comm'. Real kernel threads are never named with brackets; ezo, the Perl IRC back door, hides this way.	$exe" >> "$WORK/procfind"; continue ;;
     esac
@@ -607,9 +715,25 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
     case "$path" in
       /tmp/.mount_*|/run/current-system/*|/run/wrappers/*|/run/booted-system/*) continue ;;   # AppImage and NixOS: ordinary
     esac
+    # Panchan runs as 'sshd' from the login folder. The system's own SSH server runs from a system folder.
+    if [ "$comm" = sshd ]; then
+      case "$path" in
+        /usr/sbin/sshd|/usr/bin/sshd|/sbin/sshd|/bin/sshd|/usr/local/sbin/sshd|/usr/local/bin/sshd|/usr/lib/*|/usr/libexec/*|/nix/store/*|/opt/homebrew/*) ;;
+        /root/*|/home/*|/tmp/*|/var/tmp/*|/dev/shm/*)
+          echo "W	Process $pid is named sshd but runs $path, not the system's SSH server. Panchan, the SSH worm and miner we caught, runs under this name from the login folder.	$exe" >> "$WORK/procfind"; continue ;;
+        *) echo "L	Process $pid is named sshd but runs $path. The system's SSH server is normally /usr/sbin/sshd, and Panchan names itself sshd; make sure this one is yours.	$exe" >> "$WORK/procfind"; continue ;;
+      esac
+    fi
     case "$path" in
       /tmp/*|/var/tmp/*|/dev/shm/*|/dev/*|/mnt/*|/run/*|/var/run/*|/data/local/tmp/*)
-        echo "W	Process $pid ($comm) runs a program from $path, a folder malware writes to. The families we caught all run from such folders.	$exe" >> "$WORK/procfind"; continue ;;
+        why=""
+        # P2PInfect starts its main program with one long coded argument (its list of other members), and its
+        # watchdog as /tmp/bash, which it deletes.
+        printf '%s' "$cmd" | awk '{ for (i = 2; i <= NF; i++) if (length($i) >= 400 && $i ~ /^[A-Za-z0-9+\/=]+$/) f = 1 } END { exit !f }' && \
+          why=" It was started with one long coded argument, the way P2PInfect starts itself with its list of other infected servers."
+        [ "$path" = /tmp/bash ] && why=" P2PInfect starts its watchdog as /tmp/bash and then deletes the file."
+        [ "$path" = /dev/.sp ] && why=" /dev/.sp is where the spider bot's installer saves it."
+        echo "W	Process $pid ($comm) runs a program from $path, a folder malware writes to. The families we caught all run from such folders.$why	$exe" >> "$WORK/procfind"; continue ;;
       /memfd:*)
         echo "L	Process $pid ($comm) runs a program that exists only in memory. Container tools do this for a moment; malware does it to leave no file.	$exe" >> "$WORK/procfind"; continue ;;
     esac
@@ -677,6 +801,10 @@ if awk -F '\t' '$1 == 31845' "$WORK/listen" | grep -q .; then
   warn "Port 31845 is listening. The Docker proxy plant we recorded on 7 December starts its SOCKS proxy on this port (the number is in its container name, a4-31845)."
   more "Find the program with ss -ltnp or lsof -iTCP:31845 -sTCP:LISTEN. If it is .a4m2 or microsocks and you did not start it, see section 9 for the container."
 fi
+if open_all 1919; then
+  look "Port 1919 accepts connections from other machines. Akamai and Nozomi report that machines infected with Panchan, the SSH worm we caught, listen on this port for each other."
+  more "Find the program with ss -ltnp or lsof -iTCP:1919 -sTCP:LISTEN. If it is not yours, see the Panchan checks above."
+fi
 [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ] || ok "No connection on the control or spreading ports of the families we caught."
 
 # Start-up and timer entries, keys and firewall rules the families write.
@@ -725,6 +853,11 @@ if [ $ROOT = 1 ]; then
   if printf '%s\n' "$RULES" | grep -q -E -- '--dport 7547 .*-j DROP|dport 7547 .*drop' && printf '%s\n' "$RULES" | grep -q -E -- '--dport 5358 .*-j DROP|dport 5358 .*drop'; then
     warn "The firewall drops ports 7547 and 5358. Hajime adds exactly these rules (with 23 and 5555) to keep rival bots and the provider out."
     more "Restart the device, then change its Telnet password and turn Telnet off; on MikroTik routers also delete /flash/etc/rc.d/run.d/S99telnetd."
+  fi
+  # P2PInfect's firewall script lets in only the Redis clients connected at that moment and drops port 6379 for everyone else.
+  if printf '%s\n' "$RULES" | grep -q -E -- '-s [0-9.]+(/32)? .*--dport 6379 .*-j ACCEPT' && printf '%s\n' "$RULES" | grep -q -E -- '--dport 6379 .*-j DROP'; then
+    look "The firewall accepts Redis (port 6379) from a few single addresses and drops it for everyone else. P2PInfect's firewall script writes exactly such rules, after flushing yours; an administrator may have written them too."
+    more "If you did not, look for /usr/bin/wgbtx and /usr/bin/clbtx and an unknown high port accepted in the same rules. Paper: $P2P"
   fi
 fi
 if have getprop; then   # Android
@@ -896,7 +1029,9 @@ DVR-language	CCTV recorder 'language' injection	/language/[A-Za-z]+(\$|%24)(\{|%
 Mozi	Mozi bot download	Mozi\.[am7]
 Boa-formSysCmd	Realtek Boa router panel (dvrHelper / jkl bot)	/boaform/admin/form
 spider-webapi	router API injection of the spider bot	/cgi-bin/webapi
-CVE-2019-17558	Apache Solr template injection	/solr/[^ ]*/(config|select\?[^ ]*v\.template)
+CVE-2019-17558	Apache Solr Velocity template injection	/solr/[^ ]*/(config|select\?[^ ]*v\.template)
+ASUS-AiCloud	ASUS AiCloud chain that public reporting ties to CVE-2025-2492 and CVE-2024-12912, used to install the spider bot	"(SETROOTCERTIFICATE|APPLYAPP) |/favicon\.ico/( |\?)
+CVE-2024-29895	Cacti cmd_realtime.php command injection	/cmd_realtime\.php
 CVE-2020-14882	Oracle WebLogic console	console\.portal|%252e%252e%252fconsole
 CVE-2019-15107	Webmin	/password_change\.cgi
 OpenWebUI-signup	Open WebUI first-account takeover	/api/v1/auths/signup
@@ -930,12 +1065,20 @@ EOF
   # The client that planted the admin-hiding plugin on our decoy names itself WP-Extra/<version>.
   N="$(grep -c -F '"WP-Extra/' "$WORK/web" 2>/dev/null || true)"
   [ "${N:-0}" -gt 0 ] 2>/dev/null && { look "$N requests in the log come from the user agent WP-Extra/, the client that planted the admin-hiding plugin on our decoy on 7 December."; more "Section 9 looks for the plugin; also list your users from the database and revoke application passwords you did not create."; }
+  # ARTEX, the autonomous AI attack platform (paper of 9 December): user agents its code sends (artex-enrich/,
+  # Mozilla/5.0 (spa-api-recon)) or a model picked during a run (ARTEX-recon/1.0), and made-up files named artex_probe_.
+  awk -F '"' 'tolower($6) ~ /artex|spa-api-recon/ || $2 ~ /artex_probe/' "$WORK/web" > "$WORK/artex"
+  if [ -s "$WORK/artex" ]; then
+    look "$(count "$WORK/artex") requests from $(awk '{print $1}' "$WORK/artex" | sort -u | wc -l | tr -d ' ') addresses carry marks of ARTEX, the autonomous AI attack platform (a user agent naming artex or spa-api-recon, or a probe file artex_probe_). Anyone can type the name: our reading is an AI agent run, most likely ARTEX."
+    more "On our decoy such a run took a .git folder, used the secrets in it and looked around after logging in. Check what those addresses were served (section 7) and change any secret they could read. Paper: $BASE/en/research/malware-analysis/artex-autonomous-ai-attack-platform/"
+  fi
   N="$(awk '$6 == "\"POST" && $7 ~ /^\/wp-json\/wp\/v2\/users\/[0-9]+\/application-passwords/ && $9 ~ /^2/' "$WORK/web" | wc -l | tr -d ' ')"
   [ "$N" -gt 0 ] && look "$N application passwords were created through the REST API (POST /wp-json/wp/v2/users/<id>/application-passwords). The intruder on our decoy made one called auto-bootstrap; make sure each was yours."
   # The mahito kit's loaders and the HAXMANZ upload back door, used from outside.
   N="$(awk '$7 ~ /^\/wp-content\/plugins\/Rostol\// && $9 ~ /^2/' "$WORK/web" | wc -l | tr -d ' ')"
   [ "$N" -gt 0 ] && { warn "$N requests to wp-content/plugins/Rostol/ were answered with success: someone used the mahito kit's file manager on this site."; more "Their addresses are in the log next to those requests; the paper lists what each action does: $BASE/en/research/malware-analysis/mahito-wordpress-plugin-kit/"; }
-  N="$(awk '$7 ~ /\.php\?k=[0-9a-f]{16}(&|$)/ && $9 ~ /^2/' "$WORK/web" | wc -l | tr -d ' ')"
+  # (sixteen [0-9a-f] written out: mawk, the default awk on Debian and Ubuntu, has no {16})
+  N="$(awk '$7 ~ /\.php\?k=[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f](&|$)/ && $9 ~ /^2/' "$WORK/web" | wc -l | tr -d ' ')"
   [ "$N" -gt 0 ] && look "$N successful requests call a PHP file with ?k= and a 16-digit key: how the HAXMANZ upload back door is used. Section 9 looks for the planted line."
   N="$(awk '$6 == "\"POST" && $7 ~ /^\/xmlrpc\.php/ {c[$1]++} END {for (k in c) if (c[k] >= 20) n++; print n + 0}' "$WORK/web")"
   [ "$N" -gt 0 ] && look "$N addresses sent 20 or more requests to xmlrpc.php: password guessing through XML-RPC, as on our decoy (27 addresses published posts there after guessing the password)."
@@ -981,6 +1124,41 @@ while IFS= read -r f; do
   N="$(grep -c -i -E 'authentication fail|auth(entication)? failed|too many security failures' "$f" 2>/dev/null || true)"
   [ "${N:-0}" -ge 20 ] 2>/dev/null && look "$f has $N failed VNC sign-ins. A fleet guessed VNC passwords about a million times in 30 hours on our decoy."
 done < "$WORK/vnclogs"
+# ActiveMQ: CVE-2023-46604 makes the broker build ClassPathXmlApplicationContext from a web address. On our decoys the
+# spider bot's exploit named poc.xml on port 48180.
+for f in /opt/activemq/data/activemq.log /opt/apache-activemq*/data/activemq.log /opt/activemq*/data/activemq.log /var/log/activemq/*.log \
+         /var/lib/activemq/*/data/activemq.log /usr/share/activemq/data/activemq.log /usr/local/var/log/activemq.log /opt/homebrew/var/log/activemq.log; do
+  [ -r "$f" ] || continue
+  grep -q -F 'ClassPathXmlApplicationContext' "$f" 2>/dev/null || continue
+  if grep -F 'ClassPathXmlApplicationContext' "$f" 2>/dev/null | grep -q -E 'https?://'; then
+    warn "$f shows the broker asked to load ClassPathXmlApplicationContext from a web address: the ActiveMQ exploit CVE-2023-46604."
+    grep -q -E ':48180/|/poc\.xml' "$f" && more "The log names port 48180 or poc.xml, as the spider bot's ActiveMQ exploit did on our decoys."
+    more "Update ActiveMQ to 5.15.16, 5.16.7, 5.17.6, 5.18.3 or later for your line, keep ports 61616 and 61613 off the internet, and treat the machine as broken into until you know what the file did."
+  else
+    look "$f mentions ClassPathXmlApplicationContext. The ActiveMQ exploit CVE-2023-46604 shows up this way; read the lines around it."
+  fi
+done
+# Shell histories and the sign-in log: commands the worms and agents we recorded type after an SSH login. Commands sent
+# without an interactive shell are often not written to a history, so a clean result here proves little.
+for f in /root/.bash_history /root/.zsh_history /root/.ash_history /root/.sh_history /var/root/.bash_history /var/root/.zsh_history \
+         /home/*/.bash_history /home/*/.zsh_history /home/*/.ash_history /Users/*/.bash_history /Users/*/.zsh_history "$HOME/.bash_history" "$HOME/.zsh_history"; do
+  [ -f "$f" ] && [ -r "$f" ] && echo "$f"
+done | sort -u > "$WORK/histfiles"
+[ -s "$WORK/auth" ] && echo "$WORK/auth" >> "$WORK/histfiles"
+histcheck() {  # level pattern text: name the histories (and the sign-in log) that hold the pattern
+  hits=""
+  while IFS= read -r f; do
+    grep -q -E -e "$2" "$f" 2>/dev/null || continue
+    if [ "$f" = "$WORK/auth" ]; then hits="$hits the sign-in log"; else hits="$hits $f"; fi
+  done < "$WORK/histfiles"
+  [ -n "$hits" ] || return 0
+  if [ "$1" = W ]; then warn "$3"; else look "$3"; fi
+  more "Found in:$hits"
+}
+histcheck W "exec [0-9]+<>/dev/tcp/[^ ]+.*GET /linux|head -c 3716336 > /tmp/" "P2PInfect's commands were run here: GET /linux over a raw /dev/tcp connection, or the push of its 3,716,336-byte Linux build with head -c. Paper: $P2P"
+histcheck W "\./\.[0-9]{10,}/sshd" "sshd was started here from a hidden folder named with a long number (./.<number>/sshd), as Panchan started itself on our decoy on 10 December. Paper: $PANCHAN"
+histcheck W "SPIDER_NAME=selfrep" "SPIDER_NAME=selfrep was typed or run here: the spider bot's installer starts the bot as SPIDER_NAME=selfrep /dev/.sp. Paper: $BASE/en/research/malware-analysis/spider-self-spreading-bot-delivery/"
+histcheck L "echo ___DONE_[0-9]+___" "Commands ending in echo ___DONE_<number>___ were run here. The AI agent that named itself ARTEX marked the end of each command's output this way after logging in to our decoy; other tools print such markers too, so this is a possible AI agent, not proof."
 if [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ]; then :
 elif [ -s "$WORK/auth" ] || [ -s "$WORK/web" ] || [ -s "$WORK/dblogs" ]; then ok "No guessing wave, guessed sign-in, exploit request or ransom trace of the kinds we recorded in the logs read."
 else info "No sign-in, web, database or Redis log was readable$([ $ROOT = 1 ] || echo '; run with sudo to include them')."; fi
