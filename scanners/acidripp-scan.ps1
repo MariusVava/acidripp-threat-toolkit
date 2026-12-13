@@ -715,3 +715,5 @@ if (-not $NoReport) {
   $file = Join-Path (Get-Location) ("acidripp-scan-report-{0}.txt" -f (Get-Date).ToUniversalTime().ToString("yyyyMMdd-HHmmss"))
   try { [IO.File]::WriteAllLines($file, $Report); Write-Host "`nReport saved: $file" } catch { Write-Host "`nThe report could not be saved in this folder." }
 }
+# Like the shell scanner, end with 0: findings are in the text, and a helper program that failed earlier must not set the exit code.
+exit 0
