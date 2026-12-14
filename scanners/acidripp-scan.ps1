@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.4.1"
+$Version = "1.4.2"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -409,10 +409,13 @@ else {
   else {
     $pathSet = New-Object System.Collections.Generic.HashSet[string] ([StringComparer]::OrdinalIgnoreCase)
     foreach ($p in $Paths) { [void]$pathSet.Add($p[1]) }
-    $rx = @(foreach ($x in $Exploits) { if ($x.Count -lt 6 -or $x[5] -ne "product") { try { [pscustomobject]@{ Cve = $x[1]; Product = $x[2]; Rx = New-Object Regex ($x[3]); Total = 0; Good = 0 } } catch { } } })
+    # Case-insensitive, as -match is: percent-encoding may be written %7b or %7B, and Log4j reads ${JnDi: like ${jndi:.
+    # CultureInvariant: under a Turkish culture a plain IgnoreCase folds I to a dotless i and misses JNDI.
+    $RxOpt = [Text.RegularExpressions.RegexOptions]"IgnoreCase, CultureInvariant"
+    $rx = @(foreach ($x in $Exploits) { if ($x.Count -lt 6 -or $x[5] -ne "product") { try { [pscustomobject]@{ Cve = $x[1]; Product = $x[2]; Rx = New-Object Regex ($x[3], $RxOpt); Total = 0; Good = 0 } } catch { } } })
     # Besides the list, the cloud key and build files the stolen-secrets checkers asked our sites for by name since
     # 10 December (Google Cloud key files, GitHub Actions and GitLab CI files, the Symfony phpinfo page).
-    $secretRx = New-Object Regex ('(gcpkey|gcp[-_]key|service[-_]account|application_default_credentials)[^/]*\.json$|/\.github/workflows/[^/]+\.ya?ml$|/\.gitlab-ci\.yml$|/_profiler/phpinfo', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $secretRx = New-Object Regex ('(gcpkey|gcp[-_]key|service[-_]account|application_default_credentials)[^/]*\.json$|/\.github/workflows/[^/]+\.ya?ml$|/\.gitlab-ci\.yml$|/_profiler/phpinfo', $RxOpt)
     $visitors = New-Object System.Collections.Generic.HashSet[string]; $pathHits = @{}; $pathAddr = @{}
     $servedTo = New-Object System.Collections.Generic.HashSet[string]
     foreach ($w in $WebLines) {
@@ -594,11 +597,12 @@ if ($WebLines.Count -gt 0) {
     @("CVE-2021-36260", "Hikvision camera", "/SDK/webLanguage"), @("CVE-2025-31324", "SAP Visual Composer upload", "/developmentserver/metadatauploader"),
     @("CVE-2022-22947", "Spring Cloud Gateway", "/actuator/gateway/routes"), @("Docker-API", "Docker Engine API", "/v1\.[0-9]+/containers/[^ ]*/(exec|archive|start)"),
     @("traversal", "path traversal to system files", "(\.\./|\.\.%2[Ff]|%2[Ee]%2[Ee]%2[Ff])[^ ]*(etc/passwd|win\.ini)"), @("web-shells", "web shells left by other intruders", "/(alfa|0x|7|chosen|bless241|this_is_a_new_hello_world)\.php"))
+  $RxFam = [Text.RegularExpressions.RegexOptions]"IgnoreCase, CultureInvariant"   # see section 6
   $srvCves = @($Exploits | ForEach-Object { $_[1] })
   foreach ($x in $fam) {
     if ($srvCves -contains $x[0]) { continue }   # the server's list already covers it (section 6)
-    $re = New-Object Regex ($x[2], [Text.RegularExpressions.RegexOptions]::IgnoreCase); $total = 0; $good = 0
-    $not = if ($x.Count -gt 3 -and $x[3]) { New-Object Regex ($x[3], [Text.RegularExpressions.RegexOptions]::IgnoreCase) } else { $null }
+    $re = New-Object Regex ($x[2], $RxFam); $total = 0; $good = 0
+    $not = if ($x.Count -gt 3 -and $x[3]) { New-Object Regex ($x[3], $RxFam) } else { $null }
     foreach ($w in $WebLines) { if ($re.IsMatch($w[2]) -and -not ($not -and $not.IsMatch($w[2]))) { $total++; if ($w[3].StartsWith("2")) { $good++ } } }
     if ($total -eq 0) { continue }
     if ($x.Count -gt 4 -and $x[4] -eq "look2xx") {

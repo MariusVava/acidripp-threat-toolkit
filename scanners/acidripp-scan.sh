@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.4.1"
+VERSION="1.4.2"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -510,14 +510,15 @@ if [ ! -s "$WORK/addr" ]; then skip "The address list could not be downloaded.";
       more "Open that address yourself. If it returns the real file, move it out of the web folder and change every secret in it."
       more "(Some sites answer every address with a normal page; then this is a false alarm.)"
     else ok "No request for a file attackers look for was answered with success."; fi
-    # exploit attempts
+    # exploit attempts. Case-insensitive (-i, ASCII under LC_ALL=C), as in the Windows scanner: percent-encoding may be
+    # written %7b or %7B, and Log4j reads ${JnDi: like ${jndi:, so a list pattern written in one case misses the other.
     FOUND=0
     while IFS="$TAB" read -r _ cve product pattern seen where; do
       [ "$where" = "product" ] && continue   # also the product's everyday address: not an attempt
-      total="$(grep -c -E -e "$pattern" "$WORK/web" 2>/dev/null || true)"
+      total="$(grep -c -i -E -e "$pattern" "$WORK/web" 2>/dev/null || true)"
       [ "${total:-0}" -gt 0 ] 2>/dev/null || continue
       FOUND=1
-      good="$(grep -E -e "$pattern" "$WORK/web" 2>/dev/null | awk '$9 ~ /^2/' | wc -l | tr -d ' ')"
+      good="$(grep -i -E -e "$pattern" "$WORK/web" 2>/dev/null | awk '$9 ~ /^2/' | wc -l | tr -d ' ')"
       if [ "$good" -gt 0 ]; then
         warn "$cve ($product): $total attempts in the log, $good answered with success."
         more "If this machine runs $product, check its version against the fix for $cve now."
@@ -1099,8 +1100,8 @@ EOF
   awk -F '\t' '{print $2}' "$WORK/exploits" | sort -u > "$WORK/srvcves"
   while IFS="$TAB" read -r id what pattern not mode; do
     grep -q -x -F -e "$id" "$WORK/srvcves" && continue   # the server's list already covers it (section 7)
-    grep -E -e "$pattern" "$WORK/web" 2>/dev/null > "$WORK/famhit"
-    if [ -n "${not:-}" ] && [ "$not" != "-" ]; then grep -v -E -e "$not" "$WORK/famhit" > "$WORK/famkeep"; mv "$WORK/famkeep" "$WORK/famhit"; fi
+    grep -i -E -e "$pattern" "$WORK/web" 2>/dev/null > "$WORK/famhit"   # case-insensitive like section 7 and the Windows scanner
+    if [ -n "${not:-}" ] && [ "$not" != "-" ]; then grep -v -i -E -e "$not" "$WORK/famhit" > "$WORK/famkeep"; mv "$WORK/famkeep" "$WORK/famhit"; fi
     total="$(count "$WORK/famhit")"
     [ "${total:-0}" -gt 0 ] 2>/dev/null || continue
     good="$(awk '$9 ~ /^2/' "$WORK/famhit" | wc -l | tr -d ' ')"
