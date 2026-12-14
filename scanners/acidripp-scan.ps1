@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.4.0"
+$Version = "1.4.1"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -89,6 +89,8 @@ function Kind([string]$k) { , @($Rows | Where-Object { $_[0] -eq $k }) }
 $Ports = Kind "port"; $Paths = Kind "path"; $Exploits = Kind "exploit"; $Hashes = Kind "sha256"; $Control = Kind "control"; $Dropped = Kind "dropped"; $Users = Kind "user"
 # Every WordPress or PHP site has these entry pages; lists built before 6 December 2026 still carry them.
 $Paths = @($Paths | Where-Object { $_[1] -notmatch "^/(wp-login\.php|index\.php|xmlrpc\.php|wp-cron\.php|\.gitignore)$" })
+# The SHA-256 of an empty file names no malware: a capture that arrived empty must not flag every empty file.
+$Hashes = @($Hashes | Where-Object { $_.Count -gt 1 -and $_[1].ToLower() -ne "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" })
 $Addr = New-Object System.Collections.Generic.HashSet[string]
 foreach ($l in ("$AddrText" -split "`r?`n")) { $v = $l.Trim(); if ($v -and -not $v.StartsWith("#")) { [void]$Addr.Add(($v -split "\s+")[0]) } }
 $Generated = ($Rows | Where-Object { $_[0] -eq "generated" } | Select-Object -First 1)[1]
@@ -584,6 +586,9 @@ if ($WebLines.Count -gt 0) {
     @("Mozi", "Mozi bot download", "Mozi\.[am7]"), @("Boa-formSysCmd", "Realtek Boa router panel (dvrHelper / jkl bot)", "/boaform/admin/form"),
     @("spider-webapi", "router API injection of the spider bot", "/cgi-bin/webapi"), @("CVE-2019-17558", "Apache Solr Velocity template injection", "/solr/[^ ]*/(config|select\?[^ ]*v\.template)"),
     @("CVE-2024-29895", "Cacti cmd_realtime.php command injection", "/cmd_realtime\.php"),
+    # Optional: lines to leave out (a Log4Shell ${jndi: is not the Confluence flaw), and look2xx: only answers with success count, as worth a look.
+    @("CVE-2022-26134", "Confluence OGNL injection (an expression at the start of the path)", "^/(\$\{|%24%7B)", "(\$\{|%24%7B)[^ ]*jndi"),
+    @("CVE-2023-22515", "Confluence setup page used to create an administrator", "/setup/setupadministrator\.action", "", "look2xx"),
     @("CVE-2020-14882", "Oracle WebLogic console", "console\.portal|%252e%252e%252fconsole"), @("CVE-2019-15107", "Webmin", "/password_change\.cgi"),
     @("OpenWebUI-signup", "Open WebUI first-account takeover", "/api/v1/auths/signup"), @("CVE-2026-78003", "Mailgun for WordPress", "admin-ajax\.php\?action=add_list"),
     @("CVE-2021-36260", "Hikvision camera", "/SDK/webLanguage"), @("CVE-2025-31324", "SAP Visual Composer upload", "/developmentserver/metadatauploader"),
@@ -593,10 +598,18 @@ if ($WebLines.Count -gt 0) {
   foreach ($x in $fam) {
     if ($srvCves -contains $x[0]) { continue }   # the server's list already covers it (section 6)
     $re = New-Object Regex ($x[2], [Text.RegularExpressions.RegexOptions]::IgnoreCase); $total = 0; $good = 0
-    foreach ($w in $WebLines) { if ($re.IsMatch($w[2])) { $total++; if ($w[3].StartsWith("2")) { $good++ } } }
+    $not = if ($x.Count -gt 3 -and $x[3]) { New-Object Regex ($x[3], [Text.RegularExpressions.RegexOptions]::IgnoreCase) } else { $null }
+    foreach ($w in $WebLines) { if ($re.IsMatch($w[2]) -and -not ($not -and $not.IsMatch($w[2]))) { $total++; if ($w[3].StartsWith("2")) { $good++ } } }
     if ($total -eq 0) { continue }
+    if ($x.Count -gt 4 -and $x[4] -eq "look2xx") {
+      if ($good -eq 0) { continue }
+      Look "$($x[0]) ($($x[1])): $good of $total requests in the log were answered with success. Atlassian lists requests to /setup/*.action in access logs as a possible sign of compromise; these pages are not needed for typical use of a Confluence that is already set up."
+      More "If this machine runs Confluence 8.0.0 to 8.5.1, look for unexpected members of confluence-administrators, new user accounts and unknown plugins, and update. If it does not, the answer is your site's normal page and this is a false alarm. Our page: $Base/en/vulnerabilities/cve-2023-22515/"
+      continue
+    }
     if ($good -gt 0) { Warn "$($x[0]) ($($x[1])): $total requests in the log, $good answered with success."; More "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm." }
     else { Look "$($x[0]) ($($x[1])): $total requests in the log, none answered with success. Our decoys recorded the same requests." }
+    if ($x[0] -eq "CVE-2022-26134") { More "Our page: $Base/en/vulnerabilities/cve-2022-26134/" }
   }
   # The ASUS AiCloud chain uses made-up request methods (SETROOTCERTIFICATE, then APPLYAPP) on the path /favicon.ico/.
   $asus = @($WebLines | Where-Object { $_[1] -eq "SETROOTCERTIFICATE" -or $_[1] -eq "APPLYAPP" -or $_[4] -eq "/favicon.ico/" })

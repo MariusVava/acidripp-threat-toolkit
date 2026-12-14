@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.4.0"
+VERSION="1.4.1"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -111,7 +111,9 @@ TAB="$(printf '\t')"
 grep -q "^generated$TAB" "$WORK/ind.tsv" || { echo "The indicator list is not in the expected form; stopping." >&2; exit 1; }
 field() { awk -F '\t' -v k="$1" '$1 == k' "$WORK/ind.tsv"; }
 field port    > "$WORK/ports";   field path  > "$WORK/paths";   field exploit > "$WORK/exploits"
-field sha256  > "$WORK/hashes";  field control > "$WORK/control"; field dropped > "$WORK/dropped"; field user > "$WORK/users"
+# (the SHA-256 of an empty file names no malware: a capture that arrived empty must not flag every empty file)
+field sha256 | awk -F '\t' '$2 != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"' > "$WORK/hashes"
+field control > "$WORK/control"; field dropped > "$WORK/dropped"; field user > "$WORK/users"
 field pwhash  > "$WORK/pwh"
 PWN="$(awk -F '\t' '{print $3}' "$WORK/pwh" | sort -u | wc -l | tr -d ' ')"   # distinct passwords (one can be listed for several services)
 # Every WordPress or PHP site has these entry pages; lists built before 6 December 2026 still carry them.
@@ -1065,6 +1067,8 @@ done
 if [ "$N" = 0 ] && [ ! -r /var/log/syslog ] && [ ! -r /var/log/messages ] && have journalctl; then N="$(journalctl --since "-14 days" --no-pager 2>/dev/null | grep -c -E "$EZO" || true)"; fi
 [ "${N:-0}" -gt 0 ] 2>/dev/null && { warn "$N system log lines carry the tags of ezo, the Perl IRC back door ([kworker/..S], [IRCIN], 'Bot background pornit')."; more "Read them before cleaning up: they list every command its operators ran on this machine. Then treat the machine as broken into."; }
 # Web requests: the exploit and probe paths our decoys recorded that the server's exploit list does not carry.
+# Columns: id, what, pattern, then optionally lines to leave out (a Log4Shell ${jndi: is not the Confluence flaw)
+# and look2xx: only answers with success count, and they are worth a look rather than a warning.
 if [ -s "$WORK/web" ]; then
   cat > "$WORK/webfam" <<'EOF'
 CVE-2017-17215	Huawei HG532 router	/ctrlt/DeviceUpgrade_1
@@ -1079,6 +1083,8 @@ spider-webapi	router API injection of the spider bot	/cgi-bin/webapi
 CVE-2019-17558	Apache Solr Velocity template injection	/solr/[^ ]*/(config|select\?[^ ]*v\.template)
 ASUS-AiCloud	ASUS AiCloud chain that public reporting ties to CVE-2025-2492 and CVE-2024-12912, used to install the spider bot	"(SETROOTCERTIFICATE|APPLYAPP) |/favicon\.ico/( |\?)
 CVE-2024-29895	Cacti cmd_realtime.php command injection	/cmd_realtime\.php
+CVE-2022-26134	Confluence OGNL injection (an expression at the start of the path)	"[A-Za-z]+ /(\$\{|%24%7[Bb])	(\$\{|%24%7[Bb])[^ ]*[Jj][Nn][Dd][Ii]
+CVE-2023-22515	Confluence setup page used to create an administrator	/setup/setupadministrator\.action	-	look2xx
 CVE-2020-14882	Oracle WebLogic console	console\.portal|%252e%252e%252fconsole
 CVE-2019-15107	Webmin	/password_change\.cgi
 OpenWebUI-signup	Open WebUI first-account takeover	/api/v1/auths/signup
@@ -1091,15 +1097,24 @@ traversal	path traversal to system files	(\.\./|\.\.%2[Ff]|%2[Ee]%2[Ee]%2[Ff])[^
 web-shells	web shells left by other intruders	/(alfa|0x|7|chosen|bless241|this_is_a_new_hello_world)\.php
 EOF
   awk -F '\t' '{print $2}' "$WORK/exploits" | sort -u > "$WORK/srvcves"
-  while IFS="$TAB" read -r id what pattern; do
+  while IFS="$TAB" read -r id what pattern not mode; do
     grep -q -x -F -e "$id" "$WORK/srvcves" && continue   # the server's list already covers it (section 7)
-    total="$(grep -c -E -e "$pattern" "$WORK/web" 2>/dev/null || true)"
+    grep -E -e "$pattern" "$WORK/web" 2>/dev/null > "$WORK/famhit"
+    if [ -n "${not:-}" ] && [ "$not" != "-" ]; then grep -v -E -e "$not" "$WORK/famhit" > "$WORK/famkeep"; mv "$WORK/famkeep" "$WORK/famhit"; fi
+    total="$(count "$WORK/famhit")"
     [ "${total:-0}" -gt 0 ] 2>/dev/null || continue
-    good="$(grep -E -e "$pattern" "$WORK/web" 2>/dev/null | awk '$9 ~ /^2/' | wc -l | tr -d ' ')"
+    good="$(awk '$9 ~ /^2/' "$WORK/famhit" | wc -l | tr -d ' ')"
+    if [ "${mode:-}" = "look2xx" ]; then
+      [ "$good" -gt 0 ] || continue
+      look "$id ($what): $good of $total requests in the log were answered with success. Atlassian lists requests to /setup/*.action in access logs as a possible sign of compromise; these pages are not needed for typical use of a Confluence that is already set up."
+      more "If this machine runs Confluence 8.0.0 to 8.5.1, look for unexpected members of confluence-administrators, new user accounts and unknown plugins, and update. If it does not, the answer is your site's normal page and this is a false alarm. Our page: $BASE/en/vulnerabilities/cve-2023-22515/"
+      continue
+    fi
     if [ "$good" -gt 0 ]; then
       warn "$id ($what): $total requests in the log, $good answered with success."
       more "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm."
     else look "$id ($what): $total requests in the log, none answered with success. Our decoys recorded the same requests."; fi
+    [ "$id" = "CVE-2022-26134" ] && more "Our page: $BASE/en/vulnerabilities/cve-2022-26134/"
   done < "$WORK/webfam"
   # WordPress: many failed sign-ins (200) then one that worked (302) from the same address; plugin uploads; XML-RPC guessing.
   awk '$6 == "\"POST" && $7 ~ /^\/wp-login\.php/ { if ($9 == 200) f[$1]++; else if ($9 == 302 && f[$1] >= 10) print $1 "\t" f[$1] }' "$WORK/web" | sort -u > "$WORK/wpwin"
