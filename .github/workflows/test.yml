@@ -16,6 +16,18 @@ env:
     CVE-2021-44228 (Apache Log4j): 4 attempts in the log
     CVE-2021-41773 (Apache HTTP Server 2.4.49 and 2.4.50): 1 attempts in the log
     CVE-2024-4577 (PHP in CGI mode): 1 attempts in the log
+  # 1.5.0: Hagaseca's mtsdk add-on (16 December). A connection on its relay kit's discovery port 8187 (both systems).
+  NEW_CHECKS_150: |
+    Connection to 127.0.0.1:8187. Hagaseca's mtsdk add-on reaches
+  # Linux only (Android checks, run against stand-ins): the kit's identity file in the Hagaseca app's data and in
+  # another app's, its thread names in a process (as the Hagaseca app, and as any other), and an app named like the kit.
+  NEW_CHECKS_150_LINUX: |
+    /data/data/com.hagaseca.thost9/shared_prefs/mqtt_device_identity.xml exists: Hagaseca's mtsdk add-on writes this file
+    /data/data/com.example.game/shared_prefs/mqtt_device_identity.xml exists: another app carries the same relay kit
+    WARN  Process
+    (TunCoreWorker). The kit passes strangers' traffic
+    (MtTunRelay). The kit passes strangers' traffic
+    Android app com.suntransfer.mqttdevice is installed. Its name matches the relay kit
 jobs:
   windows:
     runs-on: windows-latest
@@ -282,8 +294,9 @@ jobs:
       - name: Clean machine, no 1.4.0 finding
         run: |
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
-          printf '%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" | while IFS= read -r n; do
+          printf '%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" | while IFS= read -r n; do
             [ -n "$n" ] || continue
+            [ "$n" = "WARN  Process" ] && continue   # too general for a clean-machine check; the planted run needs it
             printf '%s' "$out" | grep -q -F -- "$n" && { echo "Found on a clean machine: $n"; exit 1; }
             true
           done
@@ -413,6 +426,38 @@ jobs:
           printf '%s\n' "$out" | grep -E 'CVE-2021-44228|CVE-2021-41773|CVE-2024-4577' || true
           printf '%s\n' "$out" | grep -q -x '== Summary ==' || { echo "The scan did not finish."; exit 1; }
           printf '%s\n' "$NEW_CHECKS_142" | while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            printf '%s' "$out" | grep -q -F -- "$n" || { echo "Missing: $n"; exit 1; }
+          done
+      - name: 1.5.0 checks fire
+        run: |
+          # Harmless stand-ins for Hagaseca's mtsdk add-on: a local listener on port 8187 with one client connected to it,
+          # and on Linux the identity file in two app data folders, two shells that rename themselves to the kit's thread
+          # names (one started under the Hagaseca app's name) and a stand-in pm that lists an app named like the kit.
+          python3 -c 'import socket, time
+          s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 8187)); s.listen(1)
+          c = socket.create_connection(("127.0.0.1", 8187)); a, _ = s.accept(); time.sleep(300)' &
+          need="$NEW_CHECKS_150"
+          run="sudo sh scanners/acidripp-scan.sh --offline off --no-report"
+          if [ "$(uname)" = Linux ]; then
+            for app in com.hagaseca.thost9 com.example.game; do
+              sudo mkdir -p "/data/data/$app/shared_prefs"
+              printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><string name="sn">stand-in</string></map>\n' | sudo tee "/data/data/$app/shared_prefs/mqtt_device_identity.xml" >/dev/null
+            done
+            bash -c 'printf MtTunRelay > /proc/$$/comm; sleep 300; :' &
+            bash -c 'exec -a com.hagaseca.thost9 bash -c "printf TunCoreWorker > /proc/\$\$/comm; sleep 300; :"' &
+            mkdir -p "$RUNNER_TEMP/android"
+            printf '#!/bin/sh\n[ "$1 $2" = "list packages" ] && printf "package:com.android.settings\\npackage:com.suntransfer.mqttdevice\\n"\nexit 0\n' > "$RUNNER_TEMP/android/pm"
+            printf '#!/bin/sh\necho\n' > "$RUNNER_TEMP/android/getprop"
+            chmod +x "$RUNNER_TEMP/android/pm" "$RUNNER_TEMP/android/getprop"
+            need="$(printf '%s\n%s' "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX")"
+            run="sudo env PATH=$RUNNER_TEMP/android:$PATH sh scanners/acidripp-scan.sh --offline off --no-report"
+          fi
+          i=0; until nc -z 127.0.0.1 8187 2>/dev/null || [ $i -ge 30 ]; do sleep 1; i=$((i + 1)); done
+          sleep 2
+          out="$($run)"
+          printf '%s\n' "$out" | grep -E 'mtsdk|MtTun|8187|suntransfer' || true
+          printf '%s\n' "$need" | while IFS= read -r n; do
             [ -n "$n" ] || continue
             printf '%s' "$out" | grep -q -F -- "$n" || { echo "Missing: $n"; exit 1; }
           done
