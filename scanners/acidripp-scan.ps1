@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.4.2"
+$Version = "1.5.0"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]

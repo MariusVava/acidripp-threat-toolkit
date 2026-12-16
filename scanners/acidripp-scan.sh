@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.4.2"
+VERSION="1.5.0"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -604,6 +604,18 @@ done
 for f in /data/.hg /data/data/com.android.shell/.hg_apk /data/local/tmp/ufo.apk /data/local/tmp/tv.apk /data/local/tmp/bdat; do
   [ -e "$f" ] && warn "$f exists: the Hagaseca worm or the ADB miner, both of which arrived through Android network debugging on our decoys."
 done
+# Hagaseca's add-on mtsdk (16 December) wraps a traffic-relay kit (MtTun 4.1.12) that keeps one file: a random device
+# serial in shared_prefs/mqtt_device_identity.xml inside the data of the app that runs it (THost9 on our stand-in).
+# The same file in another app's data means that app carries the same kit. App data needs administrator rights.
+for f in /data/data/*/shared_prefs/mqtt_device_identity.xml /data/user/*/*/shared_prefs/mqtt_device_identity.xml; do
+  [ -f "$f" ] || continue
+  case "$f" in
+    */com.hagaseca.*) warn "$f exists: Hagaseca's mtsdk add-on writes this file when it starts. It rents the device out as a proxy: strangers' traffic leaves through this connection."
+      more "Uninstall the Hagaseca app (see the package check below), then turn off network debugging." ;;
+    *) look "$f exists: another app carries the same relay kit as Hagaseca's mtsdk add-on (MtTun), which keeps its device serial in this file. Such kits pass other people's traffic through the device."
+      more "Find the app by the folder name; if you did not install a bandwidth-sharing app on purpose, uninstall it." ;;
+  esac
+done
 
 # The Docker SOCKS proxy plant (7 December): microsocks saved as .a4m2 in five folders, a pid file .a4m2.<port>.pid.
 # It runs inside a container, so its files can also sit in a container layer under /var/lib/docker/overlay2.
@@ -792,6 +804,16 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
     esac
     case "$exe" in *" (deleted)") UPDATED="$UPDATED $comm" ;; esac
   done
+  # Hagaseca's mtsdk add-on (16 December) runs inside the app process, not as its own program; its relay kit names
+  # its threads MtTun... and Tun... (cut to 15 characters by the system). Other processes' threads need root on Android.
+  grep -l -E '^(MtTun|TunCoreWorker|TunDiagnostics)' /proc/[0-9]*/task/[0-9]*/comm 2>/dev/null | sed 's|^/proc/\([0-9]*\)/.*|\1|' | sort -u | while read -r pid; do
+    cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)"; cmd="${cmd% }"; names="$(cat /proc/"$pid"/task/[0-9]*/comm 2>/dev/null | grep -E '^(MtTun|TunCoreWorker|TunDiagnostics)' | sort -u | head -n 4 | tr '\n' ' ' | sed 's/ $//')"
+    case "$cmd" in
+      com.hagaseca*) lvl=W ;;
+      *) lvl=L ;;
+    esac
+    echo "$lvl	Process $pid (${cmd:-unknown}) runs threads named like MtTun, the relay kit inside Hagaseca's mtsdk add-on ($names). The kit passes strangers' traffic through this device.	$(readlink "/proc/$pid/exe" 2>/dev/null)" >> "$WORK/procfind"
+  done
   if [ -s "$WORK/procfind" ]; then
     while IFS="$TAB" read -r lvl text exe; do
       if [ "$lvl" = W ]; then warn "$text"; else look "$text"; fi
@@ -829,6 +851,15 @@ if [ -s "$WORK/conns" ]; then
   done
   awk -F '\t' '$3 ~ /^(2345|2111|4545|9556|48180)$/ {print $2 ":" $3}' "$WORK/conns" | sort -u | while read -r c; do
     look "Connection to $c. Malware we caught uses this port: 2345 the HISILICON silent loader, 2111 and 4545 the Ethereum-name Mirai fork, 9556 the Redis rogue server, 48180 the spider bot."
+  done
+  # Hagaseca's mtsdk add-on asks 43.172.101.153 on port 8187 (plain TCP) for the relay kit's MQTT brokers.
+  awk -F '\t' '$3 == 8187 {print $2}' "$WORK/conns" | sort -u | while read -r c; do
+    if [ "$c" = 43.172.101.153 ]; then
+      warn "Connection to $c:8187, the discovery server of the relay kit that Hagaseca's mtsdk add-on loads. The device asks it which servers to take relay orders from."
+    else
+      look "Connection to $c:8187. Hagaseca's mtsdk add-on reaches its relay kit's discovery server on this port (43.172.101.153:8187); few ordinary programs use it."
+    fi
+    more "Find the program with ss -tnp or lsof -i. On Android, look for an app named com.hagaseca and for the mtsdk checks above."
   done
   awk -F '\t' '$3 == 6667 {print $2}' "$WORK/conns" | sort -u | while read -r c; do
     look "Connection to $c on port 6667 (IRC). The Raspberry Pi worm takes orders over IRC on this port. If you do not use an IRC client, find the program."
@@ -918,6 +949,9 @@ if have getprop; then   # Android
   if have pm; then
     pm list packages 2>/dev/null | grep -E 'com\.hagaseca|com\.ufo\.miner' | while read -r p; do warn "Android app ${p#package:} is installed: the Hagaseca worm or the ADB miner we caught."; done
     pm list packages 2>/dev/null | grep -q -x 'package:com.google.home.tv' && look "An app named com.google.home.tv is installed. The ADB miner we caught on 6 December disguises itself under this name."
+    # The relay kit inside Hagaseca's mtsdk add-on (16 December) is built from the Java packages com.mt.tun.core and
+    # com.suntransfer.mqttdevice; an app published under those names would carry the same kit.
+    pm list packages 2>/dev/null | grep -E '^package:(com\.mt\.tun|com\.suntransfer)' | while read -r p; do look "Android app ${p#package:} is installed. Its name matches the relay kit inside Hagaseca's mtsdk add-on (com.mt.tun.core, com.suntransfer.mqttdevice), which passes strangers' traffic through the device."; done
   fi
 fi
 [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ] || ok "No start-up entry, key, firewall rule or Android setting of the families we caught."
