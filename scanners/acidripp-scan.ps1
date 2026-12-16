@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.5.0"
+$Version = "1.5.1"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -592,6 +592,9 @@ if ($WebLines.Count -gt 0) {
     # Optional: lines to leave out (a Log4Shell ${jndi: is not the Confluence flaw), and look2xx: only answers with success count, as worth a look.
     @("CVE-2022-26134", "Confluence OGNL injection (an expression at the start of the path)", "^/(\$\{|%24%7B)", "(\$\{|%24%7B)[^ ]*jndi"),
     @("CVE-2023-22515", "Confluence setup page used to create an administrator", "/setup/setupadministrator\.action", "", "look2xx"),
+    # NemesIIS (16 Dec): IIS logs the path decoded and as UTF-8; Windows PowerShell 5.1 reads a log without a BOM as ANSI,
+    # so U+2028 and the curly quotes arrive as themselves, percent-encoded, or as their ANSI misreading (U+00E2 U+20AC and one more character).
+    @("CVE-2026-142748", "NemesIIS, .NET Framework code injection on IIS (cookieless token, U+2028, WinSxS aspnet_webadmin)", "/\(X\([^)/ ]*\)\)/.*(%E2%80%A[89]|%E2%80%9[CD]|[\u2028\u2029\u201C\u201D]|\u00E2\u20AC[\u00A8\u00A9\u0153\u009D])|/WinSxS/[^ ]*aspnet_webadmin_"),
     @("CVE-2020-14882", "Oracle WebLogic console", "console\.portal|%252e%252e%252fconsole"), @("CVE-2019-15107", "Webmin", "/password_change\.cgi"),
     @("OpenWebUI-signup", "Open WebUI first-account takeover", "/api/v1/auths/signup"), @("CVE-2026-78003", "Mailgun for WordPress", "admin-ajax\.php\?action=add_list"),
     @("CVE-2021-36260", "Hikvision camera", "/SDK/webLanguage"), @("CVE-2025-31324", "SAP Visual Composer upload", "/developmentserver/metadatauploader"),
@@ -614,6 +617,7 @@ if ($WebLines.Count -gt 0) {
     if ($good -gt 0) { Warn "$($x[0]) ($($x[1])): $total requests in the log, $good answered with success."; More "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm." }
     else { Look "$($x[0]) ($($x[1])): $total requests in the log, none answered with success. Our decoys recorded the same requests." }
     if ($x[0] -eq "CVE-2022-26134") { More "Our page: $Base/en/vulnerabilities/cve-2022-26134/" }
+    if ($x[0] -eq "CVE-2026-142748") { More "A success does not prove the code ran: the public check only adds a header named X-Marker, and servers answer 200 or 500 either way. Install the December 2026 .NET Framework update and look for w3wp.exe starting cmd.exe. Our page: $Base/en/vulnerabilities/cve-2026-142748/" }
   }
   # The ASUS AiCloud chain uses made-up request methods (SETROOTCERTIFICATE, then APPLYAPP) on the path /favicon.ico/.
   $asus = @($WebLines | Where-Object { $_[1] -eq "SETROOTCERTIFICATE" -or $_[1] -eq "APPLYAPP" -or $_[4] -eq "/favicon.ico/" })

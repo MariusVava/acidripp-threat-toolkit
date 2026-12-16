@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.5.0"
+VERSION="1.5.1"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -1102,6 +1102,8 @@ done
 if [ "$N" = 0 ] && [ ! -r /var/log/syslog ] && [ ! -r /var/log/messages ] && have journalctl; then N="$(journalctl --since "-14 days" --no-pager 2>/dev/null | grep -c -E "$EZO" || true)"; fi
 [ "${N:-0}" -gt 0 ] 2>/dev/null && { warn "$N system log lines carry the tags of ezo, the Perl IRC back door ([kworker/..S], [IRCIN], 'Bot background pornit')."; more "Read them before cleaning up: they list every command its operators ran on this machine. Then treat the machine as broken into."; }
 # Web requests: the exploit and probe paths our decoys recorded that the server's exploit list does not carry.
+# NemesIIS (CVE-2026-142748, 16 Dec): nginx and Apache write bytes over 127 as \xHH, so U+2028 and curly quotes
+# are matched percent-encoded or escaped; the WinSxS aspnet_webadmin path alone also counts.
 # Columns: id, what, pattern, then optionally lines to leave out (a Log4Shell ${jndi: is not the Confluence flaw)
 # and look2xx: only answers with success count, and they are worth a look rather than a warning.
 if [ -s "$WORK/web" ]; then
@@ -1120,6 +1122,7 @@ ASUS-AiCloud	ASUS AiCloud chain that public reporting ties to CVE-2025-2492 and 
 CVE-2024-29895	Cacti cmd_realtime.php command injection	/cmd_realtime\.php
 CVE-2022-26134	Confluence OGNL injection (an expression at the start of the path)	"[A-Za-z]+ /(\$\{|%24%7[Bb])	(\$\{|%24%7[Bb])[^ ]*[Jj][Nn][Dd][Ii]
 CVE-2023-22515	Confluence setup page used to create an administrator	/setup/setupadministrator\.action	-	look2xx
+CVE-2026-142748	NemesIIS, .NET Framework code injection on IIS (cookieless token, U+2028, WinSxS aspnet_webadmin)	/\(X\([^)/ ]*\)\)/[^ ]*(%E2%80%A[89]|%E2%80%9[CD]|\\xe2\\x80\\x(a[89]|9[cd]))|/WinSxS/[^ ]*aspnet_webadmin_
 CVE-2020-14882	Oracle WebLogic console	console\.portal|%252e%252e%252fconsole
 CVE-2019-15107	Webmin	/password_change\.cgi
 OpenWebUI-signup	Open WebUI first-account takeover	/api/v1/auths/signup
@@ -1150,6 +1153,9 @@ EOF
       more "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm."
     else look "$id ($what): $total requests in the log, none answered with success. Our decoys recorded the same requests."; fi
     [ "$id" = "CVE-2022-26134" ] && more "Our page: $BASE/en/vulnerabilities/cve-2022-26134/"
+    if [ "$id" = "CVE-2026-142748" ]; then
+      more "A success does not prove the code ran: the public check only adds a header named X-Marker, and servers answer 200 or 500 either way. On an IIS server install the December 2026 .NET Framework update and look for w3wp.exe starting cmd.exe. Our page: $BASE/en/vulnerabilities/cve-2026-142748/"
+    fi
   done < "$WORK/webfam"
   # WordPress: many failed sign-ins (200) then one that worked (302) from the same address; plugin uploads; XML-RPC guessing.
   awk '$6 == "\"POST" && $7 ~ /^\/wp-login\.php/ { if ($9 == 200) f[$1]++; else if ($9 == 302 && f[$1] >= 10) print $1 "\t" f[$1] }' "$WORK/web" | sort -u > "$WORK/wpwin"
