@@ -28,6 +28,12 @@ env:
     (TunCoreWorker). The kit passes strangers' traffic
     (MtTunRelay). The kit passes strangers' traffic
     Android app com.suntransfer.mqttdevice is installed. Its name matches the relay kit
+  # 1.5.1: NemesIIS, CVE-2026-142748 (16 December). The public check's request as our decoy recorded it, in an IIS log
+  # (percent-encoded, and decoded with U+2028 and curly quotes written as UTF-8, as IIS writes it) and in an nginx log;
+  # an ordinary cookieless ASP.NET request (/(X(1)S(...))/) must not count. Once the server's exploit list carries
+  # the CVE, the list's pattern reports it under the same number.
+  NEW_CHECKS_151: |
+    CVE-2026-142748 (
 jobs:
   windows:
     runs-on: windows-latest
@@ -155,6 +161,14 @@ jobs:
             '2026-12-13 08:00:04 10.0.0.1 GET /docs/jndi-guide.html home=%24%7Bhome%7D 443 - 192.0.2.74 x - 200 0 0 5',
             '2026-12-13 08:00:05 10.0.0.1 GET /icons/.%2E/%2E%2E/%2E%2E/etc/hosts - 443 - 192.0.2.75 x - 400 0 0 5',
             '2026-12-13 08:00:06 10.0.0.1 POST /php-cgi/php-cgi.exe %add+allow_url_include%3d1 443 - 192.0.2.76 x - 404 0 0 5') | Add-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log
+          # 1.5.1: the NemesIIS check (documentation addresses), percent-encoded (404) and decoded as IIS logs it (200),
+          # written as UTF-8 without a BOM as IIS writes its logs, and an ordinary cookieless request that must not count.
+          $u8 = New-Object Text.UTF8Encoding $false
+          $log = "C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log"
+          [IO.File]::AppendAllText($log, ('2026-12-16 00:54:06 10.0.0.1 GET /(X(A))/:%E2%80%9D,1)%E2%80%A8%23If%20P=0%E2%80%A8End%20Sub%E2%80%A8Shared%20Sub%20New%E2%80%A8Dim%20r=HttpContext.Current.Response%E2%80%A8r.AppendHeader(%E2%80%9CX-Marker%E2%80%9D,%E2%80%9CvtwpYVZsPgBm%E2%80%9D)%E2%80%A8r.End%E2%80%A8End%20Sub%E2%80%A8Sub%20R(__ctrl)%E2%80%A8%23Const%20P=1%E2%80%A8%23EndIf%E2%80%A8''/.../.../.../.../.../.../.../.../Windows/WinSxS/x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_4.0.15713.0_none_ed855a5f1b45acc8/default.aspx/ssssssssssssssssssssssssssssssssssssssssss/.. \..\..\..\..\..\..\..\..\..\..\..\..\..\..?x 80 - 192.0.2.80 Mozilla/5.0 - 404 0 0 5' + "`r`n"), $u8)
+          $dec = [Uri]::UnescapeDataString('/(X(A))/:%E2%80%9D,1)%E2%80%A8%23If%20P=0%E2%80%A8End%20Sub%E2%80%A8Shared%20Sub%20New%E2%80%A8Dim%20r=HttpContext.Current.Response%E2%80%A8r.AppendHeader(%E2%80%9CX-Marker%E2%80%9D,%E2%80%9CvtwpYVZsPgBm%E2%80%9D)%E2%80%A8r.End%E2%80%A8End%20Sub%E2%80%A8Sub%20R(__ctrl)%E2%80%A8%23Const%20P=1%E2%80%A8%23EndIf%E2%80%A8''/.../.../.../.../.../.../.../.../Windows/WinSxS/x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_4.0.15713.0_none_ed855a5f1b45acc8/default.aspx/ssssssssssssssssssssssssssssssssssssssssss/..').Replace(' ', '+')
+          [IO.File]::AppendAllText($log, ('2026-12-16 00:54:07 10.0.0.1 GET ' + $dec + ' \..\..\..\..\..\..\..\..\..\..\..\..\..\..?x 80 - 192.0.2.81 Mozilla/5.0 - 200 0 0 5' + "`r`n"), $u8)
+          [IO.File]::AppendAllText($log, ('2026-12-16 00:54:08 10.0.0.1 GET /(X(1)S(lit3py55t21z5v55vlm25s55))/default.aspx - 443 - 192.0.2.82 Mozilla/5.0 - 200 0 0 5' + "`r`n"), $u8)
           New-NetFirewallRule -DisplayName "Microsoft Sync" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 60105 -Program "C:\Users\Public\stand-in.exe" | Out-Null
           $h = Join-Path $env:APPDATA "Microsoft\Windows\PowerShell\PSReadLine"
           New-Item -ItemType Directory -Force $h | Out-Null
@@ -231,6 +245,17 @@ jobs:
           $miss = @(($env:NEW_CHECKS_WIN + "`n" + $env:NEW_CHECKS_142) -split "`n" | Where-Object { $_ } | Where-Object { -not ($out -match [Regex]::Escape($_)) })
           if ($miss.Count) { Write-Host "Missing: $($miss -join ' | ')"; exit 1 }
           exit 0
+      - name: 1.5.1 checks fire, Windows PowerShell 5.1 and PowerShell 7
+        shell: powershell
+        run: |
+          foreach ($ps in @("powershell", "pwsh")) {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
+            $out | Where-Object { $_ -match "CVE-2026-142748" }
+            $miss = @($env:NEW_CHECKS_151 -split "`n" | Where-Object { $_ } | Where-Object { -not ($out -match [Regex]::Escape($_)) })
+            if ($miss.Count) { Write-Host "Missing in ${ps}: $($miss -join ' | ')"; exit 1 }
+            if (-not ($out -match "CVE-2026-142748 \(.*: 2 (requests|attempts) in the log")) { Write-Host "${ps}: not exactly the two NemesIIS lines counted"; exit 1 }
+          }
+          exit 0
       - name: Online, the way a visitor runs it
         shell: powershell
         run: |
@@ -294,7 +319,7 @@ jobs:
       - name: Clean machine, no 1.4.0 finding
         run: |
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
-          printf '%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" | while IFS= read -r n; do
+          printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" | while IFS= read -r n; do
             [ -n "$n" ] || continue
             [ "$n" = "WARN  Process" ] && continue   # too general for a clean-machine check; the planted run needs it
             printf '%s' "$out" | grep -q -F -- "$n" && { echo "Found on a clean machine: $n"; exit 1; }
@@ -461,5 +486,22 @@ jobs:
             [ -n "$n" ] || continue
             printf '%s' "$out" | grep -q -F -- "$n" || { echo "Missing: $n"; exit 1; }
           done
+      - name: 1.5.1 checks fire
+        run: |
+          # The NemesIIS check in an nginx log (nginx writes a backslash as \x5C): the recorded request answered 404, the
+          # same with another build folder answered 200, and an ordinary cookieless request that must not count.
+          sudo mkdir -p /var/log/nginx
+          sudo tee -a /var/log/nginx/access.log >/dev/null <<'EOF'
+          192.0.2.80 - - [16/Dec/2026:00:54:06 +0000] "GET /(X(A))/:%E2%80%9D,1)%E2%80%A8%23If%20P=0%E2%80%A8End%20Sub%E2%80%A8Shared%20Sub%20New%E2%80%A8Dim%20r=HttpContext.Current.Response%E2%80%A8r.AppendHeader(%E2%80%9CX-Marker%E2%80%9D,%E2%80%9CvtwpYVZsPgBm%E2%80%9D)%E2%80%A8r.End%E2%80%A8End%20Sub%E2%80%A8Sub%20R(__ctrl)%E2%80%A8%23Const%20P=1%E2%80%A8%23EndIf%E2%80%A8'/.../.../.../.../.../.../.../.../Windows/WinSxS/x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_4.0.15713.0_none_ed855a5f1b45acc8/default.aspx/ssssssssssssssssssssssssssssssssssssssssss/..?\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..?x HTTP/1.1" 404 162 "-" "Mozilla/5.0"
+          192.0.2.81 - - [16/Dec/2026:00:54:07 +0000] "GET /(X(A))/:%E2%80%9D,1)%E2%80%A8%23If%20P=0%E2%80%A8End%20Sub%E2%80%A8Shared%20Sub%20New%E2%80%A8Dim%20r=HttpContext.Current.Response%E2%80%A8r.AppendHeader(%E2%80%9CX-Marker%E2%80%9D,%E2%80%9CvtwpYVZsPgBm%E2%80%9D)%E2%80%A8r.End%E2%80%A8End%20Sub%E2%80%A8Sub%20R(__ctrl)%E2%80%A8%23Const%20P=1%E2%80%A8%23EndIf%E2%80%A8'/.../.../.../.../.../.../.../.../Windows/WinSxS/x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_4.0.15920.100_none_e62aa92153a1f37b/default.aspx/ssssssssssssssssssssssssssssssssssssssssss/..?\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..\x5C..?x HTTP/1.1" 200 0 "-" "Mozilla/5.0"
+          192.0.2.82 - - [16/Dec/2026:00:54:08 +0000] "GET /(X(1)S(lit3py55t21z5v55vlm25s55))/default.aspx HTTP/1.1" 200 512 "-" "Mozilla/5.0"
+          EOF
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
+          printf '%s\n' "$out" | grep -F 'CVE-2026-142748' || true
+          printf '%s\n' "$NEW_CHECKS_151" | while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            printf '%s' "$out" | grep -q -F -- "$n" || { echo "Missing: $n"; exit 1; }
+          done
+          printf '%s\n' "$out" | grep -q -E 'CVE-2026-142748 \(.*: 2 (requests|attempts) in the log' || { echo "Not exactly the two NemesIIS lines counted"; exit 1; }
       - name: Report file written
         run: ls -l acidripp-scan-report-*.txt
