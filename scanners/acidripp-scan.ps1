@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.5.2"
+$Version = "1.5.3"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -599,6 +599,32 @@ foreach ($r in $wpRoots) {
       More "Replace the file with a clean copy (wp core verify-checksums shows changed core files), delete .cache_ files beside it, and sign every user out by changing the salts in wp-config.php."
     }
   }
+  # CVE-2026-2589 (asked for on our website on 19 December): Greenshift up to 12.8.3 copies its settings, AI, map and
+  # Turnstile keys included, to uploads\GreenShift\settings_backup.json, which anyone can download unless the server blocks it.
+  $gsUp = Join-Path $r "wp-content\uploads"
+  $gsFiles = @(Get-ChildItem -LiteralPath $gsUp -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "greenshift*" } |
+    ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "settings_backup.json*" } } | Select-Object -First 5)
+  foreach ($f in $gsFiles) {
+    # key names only: the values are never read into the report
+    $keys = @(Select-String -LiteralPath $f.FullName -Pattern '"(openaiapi|claudeapi|geminiapi|deepseekapi|googleapi|turnstile_secret_key)"\s*:\s*"[^"]' -AllMatches -ErrorAction SilentlyContinue |
+      ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    if ($keys.Count) {
+      Warn "$($f.FullName) holds keys ($($keys -join ' ')): the Greenshift settings backup that CVE-2026-2589 lets anyone download. A bot asked our website for this file on 19 December."
+      More "Update Greenshift to 12.8.4 or later, delete this file (newer versions leave the keys out of a new backup, but an old file keeps them) and replace each key at its provider. Our page: $Base/en/vulnerabilities/cve-2026-2589/"
+    } else {
+      Look "$($f.FullName) exists: the Greenshift settings backup that CVE-2026-2589 lets anyone download. It holds no AI, map or Turnstile key at the moment; delete it if you do not need it. Our page: $Base/en/vulnerabilities/cve-2026-2589/"
+    }
+  }
+  $gsReadme = Join-Path $r "wp-content\plugins\greenshift-animation-and-page-builder-blocks\readme.txt"
+  if (Test-Path -LiteralPath $gsReadme) {
+    $gsTag = Select-String -LiteralPath $gsReadme -Pattern "^Stable tag:\s*([0-9]+)\.([0-9]+)(?:\.([0-9]+))?" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($gsTag) {
+      $g = $gsTag.Matches[0].Groups; $gA = [int]$g[1].Value; $gB = [int]$g[2].Value; $gC = if ($g[3].Success) { [int]$g[3].Value } else { 0 }
+      if ($gA -lt 12 -or ($gA -eq 12 -and ($gB -lt 8 -or ($gB -eq 8 -and $gC -le 3)))) {
+        Look "Greenshift $gA.$gB.$gC is installed in ${r}: versions up to 12.8.3 save their AI and map keys in a file anyone can download (CVE-2026-2589). Update to 12.8.4 or later. Our page: $Base/en/vulnerabilities/cve-2026-2589/"
+      }
+    }
+  }
   Info "WordPress found in $r. Attackers guessed the admin password through wp-login.php and xmlrpc.php on our decoy (admin/admin, the site name), then published posts or uploaded a plugin."
 }
 if ((Flagged) -eq $before) { Ok "No MySQL, SQL Server, Redis, Docker, firewall rule, PowerShell or WordPress sign of the attacks we recorded." }
@@ -638,6 +664,7 @@ if ($WebLines.Count -gt 0) {
     @("CVE-2026-142748", "NemesIIS, .NET Framework code injection on IIS (cookieless token, U+2028, WinSxS aspnet_webadmin)", "/\(X\([^)/ ]*\)\)/.*(%E2%80%A[89]|%E2%80%9[CD]|[\u2028\u2029\u201C\u201D]|\u00E2\u20AC[\u00A8\u00A9\u0153\u009D])|/WinSxS/[^ ]*aspnet_webadmin_"),
     @("CVE-2020-14882", "Oracle WebLogic console", "console\.portal|%252e%252e%252fconsole"), @("CVE-2019-15107", "Webmin", "/password_change\.cgi"),
     @("OpenWebUI-signup", "Open WebUI first-account takeover", "/api/v1/auths/signup"), @("CVE-2026-78003", "Mailgun for WordPress", "admin-ajax\.php\?action=add_list"),
+    @("CVE-2026-2589", "Greenshift WordPress plugin settings backup with API keys", "/wp-content/uploads/greenshift[^/ ]*/settings_backup\.json"),
     @("CVE-2021-36260", "Hikvision camera", "/SDK/webLanguage"), @("CVE-2025-31324", "SAP Visual Composer upload", "/developmentserver/metadatauploader"),
     @("CVE-2022-22947", "Spring Cloud Gateway", "/actuator/gateway/routes"), @("Docker-API", "Docker Engine API", "/v1\.[0-9]+/containers/[^ ]*/(exec|archive|start)"),
     @("traversal", "path traversal to system files", "(\.\./|\.\.%2[Ff]|%2[Ee]%2[Ee]%2[Ff])[^ ]*(etc/passwd|win\.ini)"), @("web-shells", "web shells left by other intruders", "/(alfa|0x|7|chosen|bless241|this_is_a_new_hello_world)\.php"))
@@ -658,7 +685,19 @@ if ($WebLines.Count -gt 0) {
     if ($good -gt 0) { Warn "$($x[0]) ($($x[1])): $total requests in the log, $good answered with success."; More "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm." }
     else { Look "$($x[0]) ($($x[1])): $total requests in the log, none answered with success. Our decoys recorded the same requests." }
     if ($x[0] -eq "CVE-2022-26134") { More "Our page: $Base/en/vulnerabilities/cve-2022-26134/" }
+    if ($x[0] -eq "CVE-2026-2589") { More "A success means the file was served: replace every AI, map and Turnstile key it held (section 7 reads the file if this machine has it) and update Greenshift to 12.8.4 or later. Our page: $Base/en/vulnerabilities/cve-2026-2589/" }
     if ($x[0] -eq "CVE-2026-142748") { More "A success does not prove the code ran: the public check only adds a header named X-Marker, and servers answer 200 or 500 either way. Install the December 2026 .NET Framework update and look for w3wp.exe starting cmd.exe. Our page: $Base/en/vulnerabilities/cve-2026-142748/" }
+  }
+  # The NemesIIS kit (17 December): user agent nemesiis-kit, and code in the path that writes NEMESIIS-R, CE: and the
+  # machine name into the answer and sets a header X-NemesIIS (the CVE-2026-142748 row above counts its path too).
+  $nk = @($WebLines | Where-Object { ($_.Count -gt 5 -and $_[5] -match "nemesiis-kit") -or $_[2] -match "nemesiis" })
+  if ($nk.Count -gt 0) {
+    $nkGood = @($nk | Where-Object { $_[3].StartsWith("2") }).Count
+    $nkText = "$($nk.Count) requests in the log carry marks of the NemesIIS kit (CVE-2026-142748): the user agent nemesiis-kit, or NEMESIIS-R and X-NemesIIS in the code sent in the path, as a kit sent them to our decoy on 17 December"
+    if ($nkGood -gt 0) {
+      Warn "$nkText; $nkGood answered with success."
+      More "The code asks the server to write NEMESIIS-RCE: and its machine name into the answer and to set a header X-NemesIIS. On IIS a success means it may have run: install the December 2026 .NET Framework update, look for w3wp.exe starting cmd.exe and treat the server as broken into. Our page: $Base/en/vulnerabilities/cve-2026-142748/"
+    } else { Look "$nkText; none answered with success."; More "The kit tries one .NET build folder after another (x86, then amd64). Our page: $Base/en/vulnerabilities/cve-2026-142748/" }
   }
   # The ASUS AiCloud chain uses made-up request methods (SETROOTCERTIFICATE, then APPLYAPP) on the path /favicon.ico/.
   $asus = @($WebLines | Where-Object { $_[1] -eq "SETROOTCERTIFICATE" -or $_[1] -eq "APPLYAPP" -or $_[4] -eq "/favicon.ico/" })

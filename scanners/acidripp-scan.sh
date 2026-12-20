@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.5.2"
+VERSION="1.5.3"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -1117,6 +1117,25 @@ while IFS= read -r r; do
     }
   done
   [ -f "$HOME/.inspect_secret" ] && look "$HOME/.inspect_secret exists: the HAXMANZ shell keeps the key of its back doors there."
+  # CVE-2026-2589 (asked for on our website on 19 December): Greenshift up to 12.8.3 copies its settings, AI, map and
+  # Turnstile keys included, to uploads/GreenShift/settings_backup.json, which anyone can download unless the server blocks it.
+  find "$r/wp-content/uploads" -maxdepth 2 -type f -ipath '*/greenshift*/settings_backup.json*' 2>/dev/null | head -n 5 | while IFS= read -r f; do
+    # key names only: the values are never read into the report
+    keys="$(grep -o -E '"(openaiapi|claudeapi|geminiapi|deepseekapi|googleapi|turnstile_secret_key)"[[:space:]]*:[[:space:]]*"[^"]' "$f" 2>/dev/null | cut -d'"' -f2 | sort -u | tr '\n' ' ' | sed 's/ $//')"
+    if [ -n "$keys" ]; then
+      warn "$f holds keys ($keys): the Greenshift settings backup that CVE-2026-2589 lets anyone download. A bot asked our website for this file on 19 December."
+      more "Update Greenshift to 12.8.4 or later, delete this file (newer versions leave the keys out of a new backup, but an old file keeps them) and replace each key at its provider. Our page: $BASE/en/vulnerabilities/cve-2026-2589/"
+    else
+      look "$f exists: the Greenshift settings backup that CVE-2026-2589 lets anyone download. It holds no AI, map or Turnstile key at the moment; delete it if you do not need it. Our page: $BASE/en/vulnerabilities/cve-2026-2589/"
+    fi
+  done
+  f="$r/wp-content/plugins/greenshift-animation-and-page-builder-blocks/readme.txt"
+  if [ -f "$f" ]; then
+    v="$(sed -n 's/^Stable tag:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$f" 2>/dev/null | head -n 1)"
+    if [ -n "$v" ] && awk -v v="$v" 'BEGIN { split(v, a, "."); exit !((a[1] + 0 < 12) || (a[1] + 0 == 12 && (a[2] + 0 < 8 || (a[2] + 0 == 8 && a[3] + 0 <= 3)))) }'; then
+      look "Greenshift $v is installed in $r: versions up to 12.8.3 save their AI and map keys in a file anyone can download (CVE-2026-2589). Update to 12.8.4 or later. Our page: $BASE/en/vulnerabilities/cve-2026-2589/"
+    fi
+  fi
   info "WordPress found in $r. Attackers guessed the admin password through wp-login.php and xmlrpc.php on our decoy (admin/admin, the site name), then published posts or uploaded a plugin."
   more "Use a long unique admin password and two-step sign-in; sh acidripp-scan.sh --check-password tells you if a password is one they try."
 done < "$WORK/wproots"
@@ -1172,6 +1191,7 @@ CVE-2020-14882	Oracle WebLogic console	console\.portal|%252e%252e%252fconsole
 CVE-2019-15107	Webmin	/password_change\.cgi
 OpenWebUI-signup	Open WebUI first-account takeover	/api/v1/auths/signup
 CVE-2026-78003	Mailgun for WordPress	admin-ajax\.php\?action=add_list
+CVE-2026-2589	Greenshift WordPress plugin settings backup with API keys	/wp-content/uploads/greenshift[^/ ]*/settings_backup\.json
 CVE-2021-36260	Hikvision camera	/SDK/webLanguage
 CVE-2025-31324	SAP Visual Composer upload	/developmentserver/metadatauploader
 CVE-2022-22947	Spring Cloud Gateway	/actuator/gateway/routes
@@ -1198,10 +1218,26 @@ EOF
       more "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm."
     else look "$id ($what): $total requests in the log, none answered with success. Our decoys recorded the same requests."; fi
     [ "$id" = "CVE-2022-26134" ] && more "Our page: $BASE/en/vulnerabilities/cve-2022-26134/"
+    [ "$id" = "CVE-2026-2589" ] && more "A success means the file was served: replace every AI, map and Turnstile key it held (section 9 reads the file if this machine has it) and update Greenshift to 12.8.4 or later. Our page: $BASE/en/vulnerabilities/cve-2026-2589/"
     if [ "$id" = "CVE-2026-142748" ]; then
       more "A success does not prove the code ran: the public check only adds a header named X-Marker, and servers answer 200 or 500 either way. On an IIS server install the December 2026 .NET Framework update and look for w3wp.exe starting cmd.exe. Our page: $BASE/en/vulnerabilities/cve-2026-142748/"
     fi
   done < "$WORK/webfam"
+  # The NemesIIS kit (17 December): user agent nemesiis-kit, and code in the path that writes NEMESIIS-R, CE: and the
+  # machine name into the answer and sets a header X-NemesIIS (the CVE-2026-142748 row above counts its path too).
+  awk -F '"' 'tolower($6) ~ /nemesiis-kit/ || tolower($2) ~ /nemesiis/' "$WORK/web" > "$WORK/nkit"
+  if [ -s "$WORK/nkit" ]; then
+    good="$(awk '$9 ~ /^2/' "$WORK/nkit" | wc -l | tr -d ' ')"
+    msg="$(count "$WORK/nkit") requests in the log carry marks of the NemesIIS kit (CVE-2026-142748): the user agent nemesiis-kit, or NEMESIIS-R and X-NemesIIS in the code sent in the path, as a kit sent them to our decoy on 17 December"
+    if [ "$good" -gt 0 ]; then
+      warn "$msg; $good answered with success."
+      more "The code asks the server to write NEMESIIS-RCE: and its machine name into the answer and to set a header X-NemesIIS. On an IIS server a success means it may have run: install the December 2026 .NET Framework update, look for w3wp.exe starting cmd.exe and treat the server as broken into. On any other server the answer is its normal page. Our page: $BASE/en/vulnerabilities/cve-2026-142748/"
+    else look "$msg; none answered with success."; more "The kit tries one .NET build folder after another (x86, then amd64). Our page: $BASE/en/vulnerabilities/cve-2026-142748/"; fi
+  fi
+  # A njRAT client hello (fields split by |'|'|) sent to a web port: on our decoy on 19 December it came from a scanner
+  # replaying a known sample's hello to find njRAT control panels, not from an infected machine.
+  N="$(grep -c -F "ll|'|'|" "$WORK/web" 2>/dev/null || true)"
+  [ "${N:-0}" -gt 0 ] 2>/dev/null && { info "$N lines in the log hold a njRAT client hello (fields split by |'|'|). A scanner sent the same hello to our decoy on 19 December to find njRAT control panels."; more "This web server is not one, so it answered with an error. If the addresses are inside your own network, the machine behind them may be infected with njRAT."; }
   # WordPress: many failed sign-ins (200) then one that worked (302) from the same address; plugin uploads; XML-RPC guessing.
   awk '$6 == "\"POST" && $7 ~ /^\/wp-login\.php/ { if ($9 == 200) f[$1]++; else if ($9 == 302 && f[$1] >= 10) print $1 "\t" f[$1] }' "$WORK/web" | sort -u > "$WORK/wpwin"
   while IFS="$TAB" read -r ip n; do
@@ -1293,6 +1329,17 @@ for f in /opt/activemq/data/activemq.log /opt/apache-activemq*/data/activemq.log
     look "$f mentions ClassPathXmlApplicationContext. The ActiveMQ exploit CVE-2023-46604 shows up this way; read the lines around it."
   fi
 done
+# The Go SSH brute forcer of 19 December (12,381 root sign-in tries on our decoy from one address): client SSH-2.0-Go, client
+# fingerprint (HASSH) 01ca35584ad5a1b66cf6a9846b5b2821. sshd logs neither; Suricata (hassh on) and Zeek (with HASSH) do.
+GOHASSH=01ca35584ad5a1b66cf6a9846b5b2821
+for f in /var/log/suricata/eve.json /var/log/suricata/eve.json.1 /opt/zeek/logs/current/ssh.log /usr/local/zeek/logs/current/ssh.log \
+         /var/log/zeek/current/ssh.log /nsm/zeek/logs/current/ssh.log; do
+  [ -r "$f" ] || continue
+  N="$(grep -c -F "$GOHASSH" "$f" 2>/dev/null || true)"
+  [ "${N:-0}" -gt 0 ] 2>/dev/null || continue
+  look "$f has $N SSH connections with the client fingerprint (HASSH) $GOHASSH: the Go brute forcer (client SSH-2.0-Go) that tried to sign in as root 12,381 times on our decoy on 19 December."
+  more "Other programs built on the same Go SSH library can share this fingerprint, so it is worth a look, not proof. Check whether those addresses signed in (above) and use keys instead of passwords for root."
+done
 # Shell histories and the sign-in log: commands the worms and agents we recorded type after an SSH login. Commands sent
 # without an interactive shell are often not written to a history, so a clean result here proves little.
 for f in /root/.bash_history /root/.zsh_history /root/.ash_history /root/.sh_history /var/root/.bash_history /var/root/.zsh_history \
@@ -1314,6 +1361,8 @@ histcheck W "exec [0-9]+<>/dev/tcp/[^ ]+.*GET /linux|head -c 3716336 > /tmp/" "P
 histcheck W "echo 123456 > /tmp/\.opass|head -c (1029|3059200|1829888|2545100) > /tmp/" "P2PInfect's commands of 17 December were run here: echo 123456 > /tmp/.opass, or a push with head -c of its signature files (1,029 bytes), its Windows miner (3,059,200 bytes) or its Windows and ARM builds. Paper: $P2P"
 histcheck W "\./\.[0-9]{10,}/sshd" "sshd was started here from a hidden folder named with a long number (./.<number>/sshd), as Panchan started itself on our decoy on 10 December. Paper: $PANCHAN"
 histcheck W "SPIDER_NAME=selfrep" "SPIDER_NAME=selfrep was typed or run here: the spider bot's installer starts the bot as SPIDER_NAME=selfrep /dev/.sp. Paper: $BASE/en/research/malware-analysis/spider-self-spreading-bot-delivery/"
+histcheck W "echo -e [\"']?\\\\x6[Ff]\\\\x6[Bb]" "echo -e \"\\x6F\\x6B\" (it prints ok) was run here: the only command the Go SSH brute forcer ran after each root password that worked on our decoy on 19 December. Unless you typed it, someone has that password: change it and use keys."
+histcheck W "/bin/busybox UNSTABLE" "/bin/busybox UNSTABLE was run here: the marker a Telnet password checker typed after enable, system, shell, sh and linuxshell on our decoy (16 and 18 December), to see whether it reached a busybox shell. Unless you typed it, someone has a working password for this device: change it and close Telnet."
 histcheck L "echo ___DONE_[0-9]+___" "Commands ending in echo ___DONE_<number>___ were run here. The AI agent that named itself ARTEX marked the end of each command's output this way after logging in to our decoy; other tools print such markers too, so this is a possible AI agent, not proof."
 if [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ]; then :
 elif [ -s "$WORK/auth" ] || [ -s "$WORK/web" ] || [ -s "$WORK/dblogs" ]; then ok "No guessing wave, guessed sign-in, exploit request or ransom trace of the kinds we recorded in the logs read."
