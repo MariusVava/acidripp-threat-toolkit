@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.5.5"
+$Version = "1.5.6"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -514,14 +514,21 @@ foreach ($rule in $p2pRules) {
   }
   More "If you did not create it, look for the other P2PInfect signs below (a task and a start-up value named Microsoft Sync, svchost.exe in a temporary folder). Paper: $P2P"
 }
-# P2PInfect's Windows miner (17 December): XMRig 6.19.2 set to one Monero wallet and pool.supportxmr.com:443 without TLS,
-# pushed as winminer next to a 1,029-byte winminer_sign (1,024 bytes, then 00 00 00 40 or 00 00 00 1e and a file number).
-# The wallet is written in two parts, so that this script and its report never hold it whole and never match themselves.
+# P2PInfect's Windows miner (17 December): XMRig 6.19.2 rebuilt by its operator, pushed as winminer next to a 1,029-byte
+# winminer_sign (1,024 bytes, then 00 00 00 40 or 00 00 00 1e and a file number). It holds two configurations. The visible
+# one (pool.supportxmr.com:443, $P2PWallet) is never read. 1.5.6: the one it loads is hidden in the file (XOR by position
+# modulo 255, then base64): pool auto.c3pool.org:19999 without TLS, $P2PWallet2, in the background, with every log line
+# removed. Cado Security published $P2PWallet in 2024 for the Linux miner; both wallets mark the same operator.
+# The wallets are written in two parts, so that this script and its report never hold one whole and never match themselves.
 $P2PWallet = "4BDcc1fBZ26HAzPpYHKczqe95AKoURDM6Emnw" + "bPfWBqJHgLEXaZSpQYM8pym2Jt8JJRNT5vjKHAU1B1mmCCJT9vJHaG2QRL"
+$P2PWallet2 = "47942TgZFRHLDtx4YPDrGcQsNHqW2Wju9" + "gv3zh9ZeLRJKTE7ngjWqvs6ALhXyi1BsgXTwf6PvTskLXsjxJi22gZcVopD1Lp"
+$P2PMinerNote = "The miner writes no log and shows no window (it runs in the background), so look for it by its folder, its name and its connection, not by log lines."
 foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
   $cl = [string]$p.CommandLine; $pn = [string]$p.Name
-  if ($cl.Contains($P2PWallet)) { Warn "Process $($p.ProcessId) ($pn) carries the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL) in its command line: it mines for the operator whose miner our decoy captured on 17 December."; More "Program file: $($p.ExecutablePath). Stop it, delete the file and look for how it started (scheduled tasks, start-up entries). Paper: $P2P" }
-  elseif ($cl -match "supportxmr\.com") { Look "Process $($p.ProcessId) ($pn) names pool.supportxmr.com in its command line, a public Monero mining pool. P2PInfect's Windows miner mines there; make sure this miner is yours." }
+  if ($cl.Contains($P2PWallet)) { Warn "Process $($p.ProcessId) ($pn) carries the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL) in its command line: Cado Security published it in 2024 for P2PInfect's Linux miner; it mines for that operator."; More "Program file: $($p.ExecutablePath). Stop it, delete the file and look for how it started (scheduled tasks, start-up entries). Paper: $P2P" }
+  elseif ($cl.Contains($P2PWallet2)) { Warn "Process $($p.ProcessId) ($pn) carries the hidden Monero wallet of P2PInfect's Windows miner (47942TgZ...D1Lp) in its command line: the wallet that miner really mines to, at auto.c3pool.org:19999."; More "Program file: $($p.ExecutablePath). Stop it, delete the file and look for how it started (scheduled tasks, start-up entries). Paper: $P2P" }
+  elseif ($cl -match "supportxmr\.com") { Look "Process $($p.ProcessId) ($pn) names pool.supportxmr.com in its command line, a public Monero mining pool. P2PInfect's Windows miner names it only in a configuration it never loads (it mines at auto.c3pool.org:19999); many other miners use this pool. Make sure this miner is yours." }
+  elseif ($cl -match "c3pool\.org") { Look "Process $($p.ProcessId) ($pn) names c3pool.org, a public Monero mining pool, in its command line. P2PInfect's Windows miner mines at auto.c3pool.org:19999, but many other miners use c3pool too: on its own a weak sign, strong with the miner's wallet or another P2PInfect sign. Make sure this miner is yours." }
   elseif ($pn -match "^winminer(\.exe)?$") { Warn "Process $($p.ProcessId) is named $pn, the name P2PInfect gives its Windows miner (XMRig). Program file: $($p.ExecutablePath)"; More "Paper: $P2P" }
 }
 $minerDirs = @($env:TEMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, (Join-Path $env:USERPROFILE "Downloads"), $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
@@ -551,23 +558,49 @@ foreach ($d in $minerDirs) {
       if ($mz) { Warn "$($f.FullName) is a program named winminer, the name P2PInfect gives its Windows miner (XMRig)."; More "Do not run it. Paper: $P2P" }
       else { Look "$($f.FullName) has the name P2PInfect gives its Windows miner, but it is not a program." }
     } elseif ($f.Extension -match "^\.(json|cmd|bat|ps1|vbs|conf|cfg|ini)$" -and $f.Length -lt 1MB -and $f.FullName -notlike "*acidripp-scan*") {
-      if (Select-String -LiteralPath $f.FullName -SimpleMatch $P2PWallet -Quiet -ErrorAction SilentlyContinue) {
-        Warn "$($f.FullName) names the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL, XMRig with pool.supportxmr.com:443): the miner our decoy captured on 17 December mines to it."
-        More "Find and stop the miner (it uses every processor core). Paper: $P2P"
-      }
+      $w1 = [bool](Select-String -LiteralPath $f.FullName -SimpleMatch $P2PWallet -Quiet -ErrorAction SilentlyContinue)
+      $w2 = [bool](Select-String -LiteralPath $f.FullName -SimpleMatch $P2PWallet2 -Quiet -ErrorAction SilentlyContinue)
+      if ($w1) { Warn "$($f.FullName) names the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL). Cado Security published it in 2024 for P2PInfect's Linux miner, and it stands in the visible configuration of the Windows miner our decoy captured on 17 December. The miner loads a hidden configuration instead (pool auto.c3pool.org:19999 and another wallet), so this wallet marks the same operator, not where that miner mines." }
+      if ($w2) { Warn "$($f.FullName) names the hidden Monero wallet of P2PInfect's Windows miner (47942TgZ...D1Lp, pool auto.c3pool.org:19999 without TLS): the configuration that miner really loads, hidden in the file we captured on 17 December." }
+      if ($w1 -or $w2) { More "Find and stop the miner (it uses every processor core). $P2PMinerNote Paper: $P2P" }
     }
   }
 }
 if (Get-Command Get-DnsClientCache -ErrorAction SilentlyContinue) {
   # A hosts line that sends the pool to 0.0.0.0 or 127.0.0.1 blocks it; that is not a finding.
-  $pool = @(Get-DnsClientCache -ErrorAction SilentlyContinue | Where-Object { "$($_.Entry)".ToLower().EndsWith("supportxmr.com") -and "$($_.Data)" -notmatch "^(0\.0\.0\.0|127\.|::1?$)" } | ForEach-Object { $_.Entry } | Sort-Object -Unique)
-  foreach ($e in $pool) { Look "This machine recently looked up $e, a public Monero mining pool. P2PInfect's Windows miner (17 December) mines there on port 443 without TLS; so do many other miners. Make sure a miner on this machine is yours."; More "Find the program: Get-NetTCPConnection -RemotePort 443 | Select RemoteAddress, OwningProcess, then Get-Process -Id <number>. Paper: $P2P" }
+  # 1.5.6: c3pool too (the miner's hidden configuration), judged the same way.
+  $pool = @(Get-DnsClientCache -ErrorAction SilentlyContinue | Where-Object { "$($_.Entry)".ToLower() -match "(^|\.)(supportxmr\.com|c3pool\.org)$" -and "$($_.Data)" -notmatch "^(0\.0\.0\.0|127\.|::1?$)" } | ForEach-Object { $_.Entry } | Sort-Object -Unique)
+  foreach ($e in $pool) {
+    if ("$e".ToLower().EndsWith("c3pool.org")) {
+      Look "This machine recently looked up $e, a public Monero mining pool. P2PInfect's Windows miner mines at auto.c3pool.org on port 19999 without TLS (the configuration hidden in the file). Many other miners use c3pool too, so on its own this is a weak sign; with the miner's wallet or another P2PInfect sign above it is a strong one."
+      More "Find the program: Get-NetTCPConnection -RemotePort 19999 | Select RemoteAddress, OwningProcess, then Get-Process -Id <number>. Paper: $P2P"
+    } else {
+      Look "This machine recently looked up $e, a public Monero mining pool. P2PInfect's Windows miner names it only in a configuration it never loads (it mines at auto.c3pool.org:19999); many other miners use this pool. Make sure a miner on this machine is yours."
+      More "Find the program: Get-NetTCPConnection -RemotePort 443 | Select RemoteAddress, OwningProcess, then Get-Process -Id <number>. Paper: $P2P"
+    }
+  }
+}
+# 1.5.6: a process connected to remote port 19999, the port of the miner's hidden pool. The pool is public, so this is
+# worth a look; a warning when the program has a name of 10 letters or digits outside the Windows folder or sits next
+# to .cache.db, as the miner the worm writes into its own folder does.
+if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
+  foreach ($c in @(Get-NetTCPConnection -RemotePort 19999 -State Established -ErrorAction SilentlyContinue | Sort-Object OwningProcess, RemoteAddress -Unique)) {
+    $cp = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$c.OwningProcess)" -ErrorAction SilentlyContinue
+    $cep = [string]$cp.ExecutablePath; $cpn = if ($cp) { [string]$cp.Name } else { "program not readable" }
+    $why = @()
+    if ($cep -and [IO.Path]::GetFileName($cep) -cmatch '^[A-Za-z0-9]{10}\.(exe|EXE)$' -and $cep -notmatch '^[A-Za-z]:\\Windows\\') { $why += "has a program name of 10 letters or digits" }
+    if ($cep -and (Test-Path -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($cep)) ".cache.db"))) { $why += "sits next to .cache.db" }
+    $msg = "Process $($c.OwningProcess) ($cpn) is connected to $($c.RemoteAddress) on port 19999. P2PInfect's Windows miner mines at auto.c3pool.org on this port without TLS (the configuration hidden in the file)."
+    if ($why.Count) { Warn "$msg This one $($why -join ' and '), like the miner the worm writes into its own folder."; More "Program file: $cep. $P2PMinerNote Paper: $P2P" }
+    else { Look "$msg c3pool is a public pool used by many miners and other programs may use this port, so on its own this is a weak sign; with the miner's wallet or another P2PInfect sign it is a strong one."; More "Program file: $cep. Make sure the miner is yours." }
+  }
 }
 # P2PInfect's Windows build, decompiled on 20 December (read in the code, not run): it takes the mutex hello_botnet,
 # deletes every scheduled task, writes a monitor to %TMP%\svchost.exe that sets the value MicrosoftSync under Run and
 # RunOnce (HKCU and HKLM) and a task "Microsoft Sync", keeps its peers in .cache.db next to itself, and its Redis payload
-# adds Defender exclusions for the temporary folder and the Redis folder. Its Windows miner forces -o and -u to
-# www.baidu.com:3333 and fuckxmruser. Read-only checks; nothing is changed.
+# adds Defender exclusions for the temporary folder and the Redis folder. Its Windows miner stores www.baidu.com:3333
+# when given -o and fuckxmruser when given -u, both in the pool's user field (its real pool and wallet are the hidden
+# configuration above). Read-only checks; nothing is changed.
 $hb = $null
 try {
   if ([System.Threading.Mutex]::TryOpenExisting("hello_botnet", [ref]$hb)) { Warn "A program on this machine holds the mutex hello_botnet: P2PInfect's Windows build takes exactly this one so that only one copy runs."; More "Find it with the checks below (svchost.exe in a temporary folder, a task named Microsoft Sync). Paper: $P2P" }
@@ -653,19 +686,19 @@ if ($IsAdmin -and (Get-Command Get-MpPreference -ErrorAction SilentlyContinue)) 
     elseif ($n -match "redis") { Look "Microsoft Defender does not scan $e, a Redis folder. P2PInfect's Redis payload excludes Redis's working folder; make sure you added this yourself." }
   }
 } elseif (-not $IsAdmin) { Skip "Microsoft Defender's exclusions cannot be read without administrator rights." }
-# The forced texts of P2PInfect's Windows miner: visible in an unpacked copy or in a command line (the packed file hides
+# The texts P2PInfect's Windows miner stores for -o and -u: visible in an unpacked copy or in a command line (the packed file hides
 # them; the list's hash check covers the captured file). Written in two parts, so that this script never matches itself.
 $forced = @(("fuckxmr" + "user"), ("www.baidu" + ".com:3333"))
 foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
   $cl = [string]$p.CommandLine
-  foreach ($s in $forced) { if ($cl.Contains($s)) { Warn "Process $($p.ProcessId) ($($p.Name)) has $s in its command line: P2PInfect's Windows miner forces its pool and user to these values."; More "Paper: $P2P"; break } }
+  foreach ($s in $forced) { if ($cl.Contains($s)) { Warn "Process $($p.ProcessId) ($($p.Name)) has $s in its command line: a text unique to P2PInfect's Windows miner, which stores www.baidu.com:3333 when given -o and fuckxmruser when given -u, both in the pool's user field. Its real pool and wallet are hidden in the file (auto.c3pool.org:19999)."; More "Paper: $P2P"; break } }
 }
 foreach ($d in $tmpDirs) {
   foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force -Filter "*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 12MB } | Select-Object -First 300)) {
     $txt = ""
     try { $txt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($f.FullName)) } catch { continue }
-    if ($txt.Contains($forced[0]) -and $txt.Contains($forced[1])) { Warn "$($f.FullName) holds $($forced[0]) and $($forced[1]): the values P2PInfect's Windows miner (XMRig 6.19.2, rebuilt by its operator) forces for -u and -o."; More "The worm writes this miner into its own folder under 10 random letters or digits plus .exe and starts it with no arguments, so the worm is probably in the same folder. Do not run it. Paper: $P2P" }
-    elseif ($txt.Contains($forced[0])) { Look "$($f.FullName) holds the text $($forced[0]), which P2PInfect's Windows miner forces as its user. Worth a look." }
+    if ($txt.Contains($forced[0]) -and $txt.Contains($forced[1])) { Warn "$($f.FullName) holds $($forced[0]) and $($forced[1]): texts unique to P2PInfect's Windows miner (XMRig 6.19.2, rebuilt by its operator), which stores them in the pool's user field when given -u and -o. Its real pool and wallet are hidden in the file: auto.c3pool.org:19999 without TLS and a wallet starting 47942TgZ."; More "The worm writes this miner into its own folder under 10 random letters or digits plus .exe and starts it with no arguments, so the worm is probably in the same folder. $P2PMinerNote Do not run it. Paper: $P2P" }
+    elseif ($txt.Contains($forced[0])) { Look "$($f.FullName) holds the text $($forced[0]), which P2PInfect's Windows miner stores as the pool's user when given -u. Worth a look." }
   }
 }
 # 1.5.5: P2PInfect's Windows build kills processes that use 50 % of the processor or more or that connect to ports 22,

@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.5.5"
+VERSION="1.5.6"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -762,22 +762,31 @@ if [ -n "$HB" ]; then
   else more "Run the scan with sudo to see which process holds it (or: sudo ss -xap | grep hello_botnet)."; fi
   more "Keep a copy of that program, stop it, then look for the other P2PInfect signs above. Paper: $P2P"
 fi
-# P2PInfect's Windows miner (17 December) is XMRig set to this wallet and pool.supportxmr.com:443 without TLS. A setting
-# file or script that names the wallet is a sign of the same operator; the pool alone is public and used by many.
-# (written in two parts, so that this script and its report never hold the whole wallet and never match themselves)
+# P2PInfect's Windows miner (captured 17 December) is XMRig 6.19.2 rebuilt by its operator. It holds two configurations.
+# The visible one (pool.supportxmr.com:443, wallet P2PWALLET) is never read. 1.5.6: the one it loads is hidden in the file
+# (XOR and base64): pool auto.c3pool.org:19999 without TLS, wallet P2PWALLET2, in the background with no log. Cado
+# Security published P2PWALLET in 2024 for the Linux miner, so both wallets are signs of the same operator; the pools
+# alone are public and used by many.
+# (written in two parts, so that this script and its report never hold a whole wallet and never match themselves)
 P2PWALLET="4BDcc1fBZ26HAzPpYHKczqe95AKoURDM6Emnw""bPfWBqJHgLEXaZSpQYM8pym2Jt8JJRNT5vjKHAU1B1mmCCJT9vJHaG2QRL"
+P2PWALLET2="47942TgZFRHLDtx4YPDrGcQsNHqW2Wju9""gv3zh9ZeLRJKTE7ngjWqvs6ALhXyi1BsgXTwf6PvTskLXsjxJi22gZcVopD1Lp"
 : > "$WORK/walletfiles"
 for d in /tmp /var/tmp /dev/shm /etc/cron.d /etc/crontab /var/spool/cron /etc/systemd/system /etc/rc.local /root /home "$HOME"; do
-  if [ -f "$d" ]; then grep -q -F -e "$P2PWALLET" "$d" 2>/dev/null && echo "$d" >> "$WORK/walletfiles"; continue; fi
+  if [ -f "$d" ]; then grep -q -F -e "$P2PWALLET" -e "$P2PWALLET2" "$d" 2>/dev/null && echo "$d" >> "$WORK/walletfiles"; continue; fi
   [ -d "$d" ] || continue
   find "$d/" -xdev -maxdepth 3 -type f -size -2000k 2>/dev/null | head -n 4000 | while IFS= read -r f; do
     case "$f" in "$WORK"/*|*.html|*.htm|*.md|*.pdf|*.eml|*.csv|*.tsv|*acidripp-scan-report-*) continue ;; esac   # our work files; saved pages and reports that quote it
-    grep -q -F -e "$P2PWALLET" "$f" 2>/dev/null && echo "$f"
+    grep -q -F -e "$P2PWALLET" -e "$P2PWALLET2" "$f" 2>/dev/null && echo "$f"
   done >> "$WORK/walletfiles"
 done
 sort -u "$WORK/walletfiles" | while IFS= read -r f; do
-  warn "$f names the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL, XMRig with pool.supportxmr.com:443): the miner our decoy captured on 17 December mines to it."
-  more "Find and stop the miner (it uses every processor core), then look for the other P2PInfect signs above. Paper: $P2P"
+  if grep -q -F -e "$P2PWALLET" "$f" 2>/dev/null; then
+    warn "$f names the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL). Cado Security published it in 2024 for P2PInfect's Linux miner, and it stands in the visible configuration of the Windows miner our decoy captured on 17 December. The miner loads a hidden configuration instead (pool auto.c3pool.org:19999 and another wallet), so this wallet marks the same operator, not where that miner mines."
+  fi
+  if grep -q -F -e "$P2PWALLET2" "$f" 2>/dev/null; then
+    warn "$f names the hidden Monero wallet of P2PInfect's Windows miner (47942TgZ...D1Lp, pool auto.c3pool.org:19999 without TLS): the configuration that miner really loads, hidden in the file we captured on 17 December."
+  fi
+  more "Find and stop the miner (it uses every processor core; it writes no log and shows no window), then look for the other P2PInfect signs above. Paper: $P2P"
 done
 
 # P2PInfect's Redis spreader (read in its Windows build on 20 December): it writes a cron file or an SSH key through
@@ -881,8 +890,10 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
       microsocks*|*/microsocks*) echo "L	Process $pid ($comm) is microsocks, a SOCKS proxy. The Docker proxy plant we recorded starts it without a password; make sure you started it yourself.	$exe" >> "$WORK/procfind"; continue ;;
     esac
     case "$cmd" in
-      *"$P2PWALLET"*) echo "W	Process $pid ($comm) carries the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL) in its command line: it mines for the operator whose miner our decoy captured on 17 December.	$exe" >> "$WORK/procfind"; continue ;;
-      *supportxmr.com*) echo "L	Process $pid ($comm) names pool.supportxmr.com in its command line, a public Monero mining pool. P2PInfect's miner mines there; make sure this miner is yours.	$exe" >> "$WORK/procfind"; continue ;;
+      *"$P2PWALLET"*) echo "W	Process $pid ($comm) carries the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL) in its command line: Cado Security published it in 2024 for P2PInfect's Linux miner; it mines for that operator.	$exe" >> "$WORK/procfind"; continue ;;
+      *"$P2PWALLET2"*) echo "W	Process $pid ($comm) carries the hidden Monero wallet of P2PInfect's Windows miner (47942TgZ...D1Lp) in its command line: the wallet that miner really mines to, at auto.c3pool.org:19999.	$exe" >> "$WORK/procfind"; continue ;;
+      *supportxmr.com*) echo "L	Process $pid ($comm) names pool.supportxmr.com in its command line, a public Monero mining pool. P2PInfect's Windows miner names it only in a configuration it never loads (it mines at auto.c3pool.org:19999); many other miners use this pool. Make sure this miner is yours.	$exe" >> "$WORK/procfind"; continue ;;
+      *c3pool.org*) echo "L	Process $pid ($comm) names c3pool.org, a public Monero mining pool, in its command line. P2PInfect's Windows miner mines at auto.c3pool.org:19999, but many other miners use c3pool too: on its own a weak sign, strong with the miner's wallet or another P2PInfect sign. Make sure this miner is yours.	$exe" >> "$WORK/procfind"; continue ;;
     esac
     [ -n "$exe" ] || continue
     path="${exe% (deleted)}"
@@ -972,6 +983,11 @@ if [ -s "$WORK/conns" ]; then
       look "Connection to $c:8187. Hagaseca's mtsdk add-on reaches its relay kit's discovery server on this port (43.172.101.153:8187); few ordinary programs use it."
     fi
     more "Find the program with ss -tnp or lsof -i. On Android, look for an app named com.hagaseca and for the mtsdk checks above."
+  done
+  # 1.5.6: P2PInfect's Windows miner mines at auto.c3pool.org:19999 without TLS (its hidden configuration).
+  awk -F '\t' '$3 == 19999 {print $2}' "$WORK/conns" | sort -u | while read -r c; do
+    look "Connection to $c:19999. P2PInfect's Windows miner mines at auto.c3pool.org on this port, without TLS (the configuration hidden in the file). c3pool is a public pool used by many miners, so on its own this is a weak sign; with the miner's wallet or another P2PInfect sign above it is a strong one."
+    more "Find the program with ss -tnp or lsof -i and make sure the miner is yours. That miner writes no log and shows no window."
   done
   awk -F '\t' '$3 == 6667 {print $2}' "$WORK/conns" | sort -u | while read -r c; do
     look "Connection to $c on port 6667 (IRC). The Raspberry Pi worm takes orders over IRC on this port. If you do not use an IRC client, find the program."
