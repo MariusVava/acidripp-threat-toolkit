@@ -50,6 +50,19 @@ env:
   NEW_CHECKS_152_LINUX: |
     carries the Monero wallet of P2PInfect's miner
     names pool.supportxmr.com in its command line
+  # 1.5.3: a Greenshift settings backup holding a key and the plugin at 12.8.3 (CVE-2026-2589, asked for on our website on
+  # 19 December) and the backup request in a web log; the NemesIIS kit's request (user agent nemesiis-kit, 17 December);
+  # a njRAT client hello in a web log (19 December); the Go SSH brute forcer's ok check and the Telnet checker's busybox
+  # marker in a shell history; and the brute forcer's SSH client fingerprint in a Suricata log.
+  NEW_CHECKS_153: |
+    holds keys (openaiapi): the Greenshift settings backup that CVE-2026-2589 lets anyone download
+    Greenshift 12.8.3 is installed in
+    CVE-2026-2589 (
+    requests in the log carry marks of the NemesIIS kit
+    hold a njRAT client hello
+    (it prints ok) was run here
+    /bin/busybox UNSTABLE was run here
+    SSH connections with the client fingerprint (HASSH) 01ca35584ad5a1b66cf6a9846b5b2821
 jobs:
   windows:
     runs-on: windows-latest
@@ -77,6 +90,12 @@ jobs:
         is a program named winminer, the name P2PInfect gives its Windows miner
         recently looked up pool.supportxmr.com
         requests for /b2 are in the log
+      # 1.5.3: the Greenshift backup and plugin version (CVE-2026-2589) and the NemesIIS kit's user agent in an IIS log.
+      NEW_CHECKS_153_WIN: |
+        holds keys (openaiapi): the Greenshift settings backup that CVE-2026-2589 lets anyone download
+        Greenshift 12.8.3 is installed in
+        CVE-2026-2589 (
+        requests in the log carry marks of the NemesIIS kit
     steps:
       - uses: actions/checkout@v4
       - name: Lists
@@ -311,6 +330,25 @@ jobs:
           }
           Stop-Process -Id $p1.Id, $p2.Id, $p3.Id -Force -ErrorAction SilentlyContinue
           exit $fail
+      - name: 1.5.3 checks fire, Windows PowerShell 5.1 and PowerShell 7
+        shell: powershell
+        run: |
+          # Harmless stand-ins: a Greenshift settings backup with a made-up key and the plugin's readme at 12.8.3 in the test
+          # WordPress, and IIS log lines for the backup request and the NemesIIS kit's user agent (documentation addresses).
+          $wp = "C:\inetpub\wwwroot\blog\wp-content"
+          New-Item -ItemType Directory -Force "$wp\uploads\GreenShift", "$wp\plugins\greenshift-animation-and-page-builder-blocks" | Out-Null
+          Set-Content "$wp\uploads\GreenShift\settings_backup.json" '{ "openaiapi": "sk-standin-not-a-key", "googleapi": "" }'
+          Set-Content "$wp\plugins\greenshift-animation-and-page-builder-blocks\readme.txt" "=== Greenshift ===`r`nStable tag: 12.8.3"
+          Add-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log "2026-12-19 03:34:00 10.0.0.1 GET /wp-content/uploads/GreenShift/settings_backup.json - 443 - 192.0.2.91 Mozilla/5.0 - 404 0 0 5"
+          Add-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log "2026-12-17 07:06:20 10.0.0.1 GET /default.aspx - 10080 - 192.0.2.92 nemesiis-kit - 404 0 0 5"
+          $fail = 0
+          foreach ($ps in @("powershell", "pwsh")) {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
+            $out | Where-Object { $_ -match "Greenshift|CVE-2026-2589|NemesIIS kit" }
+            $miss = @($env:NEW_CHECKS_153_WIN -split "`n" | Where-Object { $_ } | Where-Object { -not ($out -match [Regex]::Escape($_)) })
+            if ($miss.Count) { Write-Host "Missing in ${ps}: $($miss -join ' | ')"; $fail = 1 }
+          }
+          exit $fail
       - name: Online, the way a visitor runs it
         shell: powershell
         run: |
@@ -374,7 +412,7 @@ jobs:
       - name: Clean machine, no 1.4.0 finding
         run: |
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
-          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" | while IFS= read -r n; do
+          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" "$NEW_CHECKS_153" | while IFS= read -r n; do
             [ -n "$n" ] || continue
             [ "$n" = "WARN  Process" ] && continue   # too general for a clean-machine check; the planted run needs it
             printf '%s' "$out" | grep -q -F -- "$n" && { echo "Found on a clean machine: $n"; exit 1; }
@@ -588,5 +626,31 @@ jobs:
             [ -n "$n" ] || continue
             printf '%s' "$out" | grep -q -F -- "$n" || { echo "Missing: $n"; exit 1; }
           done
+      - name: 1.5.3 checks fire
+        run: |
+          # Harmless stand-ins: a Greenshift settings backup with a made-up key and the plugin's readme at 12.8.3 in the test
+          # WordPress; web log lines for the backup request, the NemesIIS kit (user agent and the start of its code) and a
+          # njRAT hello; the Go brute forcer's ok check and the Telnet checker's busybox marker in a history; and a Suricata
+          # line with the brute forcer's SSH client fingerprint. Documentation addresses only.
+          W=/var/www/blog; [ -d /var/www ] || W=/usr/local/var/www/blog; [ "$(uname)" = Darwin ] && W=/Library/WebServer/Documents/blog
+          sudo mkdir -p "$W/wp-content/uploads/GreenShift" "$W/wp-content/plugins/greenshift-animation-and-page-builder-blocks" /var/log/nginx /var/log/suricata
+          printf '{\n    "openaiapi": "sk-standin-not-a-key",\n    "googleapi": ""\n}\n' | sudo tee "$W/wp-content/uploads/GreenShift/settings_backup.json" >/dev/null
+          printf '=== Greenshift ===\nStable tag: 12.8.3\n' | sudo tee "$W/wp-content/plugins/greenshift-animation-and-page-builder-blocks/readme.txt" >/dev/null
+          {
+            echo '192.0.2.91 - - [19/Dec/2026:03:34:00 +0000] "GET /wp-content/uploads/GreenShift/settings_backup.json HTTP/1.1" 404 153 "-" "Mozilla/5.0"'
+            echo '192.0.2.92 - - [17/Dec/2026:07:06:20 +0000] "GET /(X(A))/:%E2%80%9D,1)%E2%80%A8r.Write(%E2%80%9CNEMESIIS-R%E2%80%9D)%E2%80%A8r.Headers(%E2%80%9CX-NemesIIS%E2%80%9D)=%E2%80%9C710a9c10%E2%80%9D HTTP/1.1" 404 153 "-" "nemesiis-kit"'
+            printf '%s\n' "192.0.2.93 - - [19/Dec/2026:01:06:19 +0000] \"145\\x00ll|'|'|SGFjS2VkX0Q0OTkwNjI3|'|'|WIN-STANDIN\" 400 157 \"-\" \"-\""
+          } | sudo tee -a /var/log/nginx/access.log >/dev/null
+          printf '%s\n' 'echo -e "\x6F\x6B"' '/bin/busybox UNSTABLE' >> "$HOME/.bash_history"
+          echo '{"event_type":"ssh","src_ip":"192.0.2.94","ssh":{"client":{"software_version":"Go","hassh":{"hash":"01ca35584ad5a1b66cf6a9846b5b2821"}}}}' | sudo tee -a /var/log/suricata/eve.json >/dev/null
+          check() { printf '%s\n' "$NEW_CHECKS_153" | while IFS= read -r n; do [ -n "$n" ] || continue; printf '%s' "$1" | grep -q -F -- "$n" || { echo "Missing ($2): $n"; exit 1; }; done; }
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
+          printf '%s\n' "$out" | grep -E 'Greenshift|CVE-2026-2589|NemesIIS kit|njRAT|x6F|UNSTABLE|HASSH' || true
+          check "$out" sh
+          if [ "$(uname)" = Linux ]; then
+            # the same with busybox's sh, grep, awk, sed and sort (set up in the 1.4.2 busybox step)
+            out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off --no-report)"
+            check "$out" busybox
+          fi
       - name: Report file written
         run: ls -l acidripp-scan-report-*.txt
