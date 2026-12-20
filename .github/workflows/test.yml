@@ -80,6 +80,17 @@ env:
   NEW_CHECKS_155_LINUX: |
     The abstract UNIX socket @hello_botnet exists
     Held by process
+  # 1.5.6: P2PInfect's Windows miner loads a hidden configuration (pool auto.c3pool.org:19999 without TLS, a second
+  # wallet); the visible one with pool.supportxmr.com and the first wallet is never read. A setting file naming the
+  # second wallet, a connection on port 19999 (local listener, both systems), and the corrected text for the first wallet.
+  NEW_CHECKS_156: |
+    /tmp/c3pool-config.json names the hidden Monero wallet of P2PInfect's Windows miner
+    Connection to 127.0.0.1:19999. P2PInfect's Windows miner mines at auto.c3pool.org on this port
+    The miner loads a hidden configuration instead
+  # Linux only (processes are read from /proc): a process with the second wallet in its command line, and one naming c3pool.
+  NEW_CHECKS_156_LINUX: |
+    carries the hidden Monero wallet of P2PInfect's Windows miner
+    names c3pool.org, a public Monero mining pool, in its command line
 jobs:
   windows:
     runs-on: windows-latest
@@ -138,6 +149,19 @@ jobs:
         names of 10 letters or digits: qwertyuiop.exe
         windows_sign sits next to a file named windows
         The worm deletes such files after reading them
+      # 1.5.6: P2PInfect's Windows miner loads a hidden configuration (auto.c3pool.org:19999, a second wallet): a setting
+      # file and a process naming the second wallet, a process naming c3pool, a recent lookup of auto.c3pool.org (hosts
+      # line), a program with a 10-character name next to .cache.db connected to port 19999 (a local listener), and the
+      # corrected texts for the first wallet and for the forced -o and -u texts.
+      NEW_CHECKS_156_WIN: |
+        c3pool-config.json names the hidden Monero wallet of P2PInfect's Windows miner
+        carries the hidden Monero wallet of P2PInfect's Windows miner
+        names c3pool.org, a public Monero mining pool, in its command line
+        recently looked up auto.c3pool.org
+        is connected to 127.0.0.1 on port 19999
+        This one has a program name of 10 letters or digits and sits next to .cache.db
+        The miner loads a hidden configuration instead
+        stores them in the pool's user field
     steps:
       - uses: actions/checkout@v4
       - name: Lists
@@ -450,6 +474,37 @@ jobs:
           }
           Remove-ItemProperty -Path $ro -Name MicrosoftSync -ErrorAction SilentlyContinue
           exit $fail
+      - name: 1.5.6 checks fire, Windows PowerShell 5.1 and PowerShell 7
+        shell: powershell
+        run: |
+          # Harmless stand-ins, on top of the earlier ones (still in place): a setting file naming the hidden wallet and the
+          # c3pool address, PowerShell sleeping with the wallet or the pool in its command line, a hosts line for the pool
+          # (documentation address; Windows shows hosts names as recent lookups), and a local listener on port 19999 with a
+          # copy of Windows PowerShell named zzstandin1.exe beside the stand-in .cache.db connected to it. Nothing reaches
+          # a pool: the listener and the connection stay on this machine.
+          $w2 = "47942TgZFRHLDtx4YPDrGcQsNHqW2Wju9gv3zh9ZeLRJKTE7ngjWqvs6ALhXyi1BsgXTwf6PvTskLXsjxJi22gZcVopD1Lp"
+          Set-Content (Join-Path $env:TEMP "c3pool-config.json") ('{"pools":[{"url":"auto.c3pool.org:19999","user":"' + $w2 + '","tls":false}]}')
+          Add-Content C:\Windows\System32\drivers\etc\hosts "203.0.113.97 auto.c3pool.org"
+          $p1 = Start-Process powershell -ArgumentList "-NoProfile", "-Command", "Start-Sleep 300 # --url auto.c3pool.org:19999 --user $w2" -PassThru -WindowStyle Hidden
+          $p2 = Start-Process powershell -ArgumentList "-NoProfile", "-Command", "Start-Sleep 300 # -o auto.c3pool.org:19999" -PassThru -WindowStyle Hidden
+          $l = New-Object System.Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 19999); $l.Start()
+          $d = Join-Path $env:TEMP "p2pstandin"; New-Item -ItemType Directory -Force $d | Out-Null
+          if (-not (Test-Path (Join-Path $d ".cache.db"))) { [IO.File]::WriteAllText((Join-Path $d ".cache.db"), "SQLite format 3`0 stand-in CREATE TABLE nodes(i varchar(30) primary key, p integer, k integer, d BLOB) CREATE TABLE vulns(i varchar(30), t integer, k integer, d BLOB)") }
+          Copy-Item (Join-Path $env:windir "System32\WindowsPowerShell\v1.0\powershell.exe") (Join-Path $d "zzstandin1.exe")
+          $p3 = Start-Process (Join-Path $d "zzstandin1.exe") -ArgumentList "-NoProfile", "-Command", "`$c = New-Object System.Net.Sockets.TcpClient; `$c.Connect('127.0.0.1', 19999); Start-Sleep 300" -PassThru -WindowStyle Hidden
+          ipconfig /flushdns | Out-Null; ipconfig /displaydns | Out-Null
+          $i = 0; while (-not @(Get-NetTCPConnection -RemotePort 19999 -State Established -ErrorAction SilentlyContinue).Count -and $i -lt 30) { Start-Sleep 1; $i++ }
+          Get-NetTCPConnection -RemotePort 19999 -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String | Write-Host
+          $fail = 0
+          foreach ($ps in @("powershell", "pwsh")) {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
+            $out | Where-Object { $_ -match "P2PInfect|c3pool|19999|supportxmr|fuckxmruser" }
+            $miss = @($env:NEW_CHECKS_156_WIN -split "`n" | Where-Object { $_ } | Where-Object { -not ($out -match [Regex]::Escape($_)) })
+            if ($miss.Count) { Write-Host "Missing in ${ps}: $($miss -join ' | ')"; $fail = 1 }
+          }
+          Stop-Process -Id $p1.Id, $p2.Id, $p3.Id -Force -ErrorAction SilentlyContinue
+          $l.Stop()
+          exit $fail
       - name: Online, the way a visitor runs it
         shell: powershell
         run: |
@@ -513,7 +568,7 @@ jobs:
       - name: Clean machine, no 1.4.0 finding
         run: |
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
-          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" "$NEW_CHECKS_153" "$NEW_CHECKS_154" "$NEW_CHECKS_155" "$NEW_CHECKS_155_LINUX" | while IFS= read -r n; do
+          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" "$NEW_CHECKS_153" "$NEW_CHECKS_154" "$NEW_CHECKS_155" "$NEW_CHECKS_155_LINUX" "$NEW_CHECKS_156" "$NEW_CHECKS_156_LINUX" | while IFS= read -r n; do
             [ -n "$n" ] || continue
             [ "$n" = "WARN  Process" ] && continue   # too general for a clean-machine check; the planted run needs it
             printf '%s' "$out" | grep -q -F -- "$n" && { echo "Found on a clean machine: $n"; exit 1; }
@@ -787,6 +842,33 @@ jobs:
           check() { printf '%s\n' "$need" | while IFS= read -r n; do [ -n "$n" ] || continue; printf '%s' "$1" | grep -q -F -- "$n" || { echo "Missing ($2): $n"; exit 1; }; done; }
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
           printf '%s\n' "$out" | grep -E -A 3 'hello_botnet|_sign exists' || true
+          check "$out" sh
+          if [ "$(uname)" = Linux ]; then
+            out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off --no-report)"
+            check "$out" busybox
+          fi
+      - name: 1.5.6 checks fire
+        run: |
+          # Harmless stand-ins for the configuration P2PInfect's Windows miner really loads: a setting file naming its hidden
+          # wallet and auto.c3pool.org:19999, a local listener on port 19999 with one client connected to it (nothing leaves
+          # the machine), and on Linux two shells sleeping with the wallet or the pool in their arguments. The 1.5.2 setting
+          # file with the first wallet (/tmp/config.json) is still in place for the corrected text.
+          w2="47942TgZFRHLDtx4YPDrGcQsNHqW2Wju9gv3zh9ZeLRJKTE7ngjWqvs6ALhXyi1BsgXTwf6PvTskLXsjxJi22gZcVopD1Lp"
+          printf '{"pools":[{"url":"auto.c3pool.org:19999","user":"%s","tls":false}]}\n' "$w2" > /tmp/c3pool-config.json
+          python3 -c 'import socket, time
+          s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 19999)); s.listen(1)
+          c = socket.create_connection(("127.0.0.1", 19999)); a, _ = s.accept(); time.sleep(300)' &
+          need="$NEW_CHECKS_156"
+          if [ "$(uname)" = Linux ]; then
+            bash -c 'sleep 300; :' x --url auto.c3pool.org:19999 --user "$w2" &
+            bash -c 'sleep 300; :' x -o auto.c3pool.org:19999 &
+            need="$(printf '%s\n%s' "$NEW_CHECKS_156" "$NEW_CHECKS_156_LINUX")"
+          fi
+          i=0; until nc -z 127.0.0.1 19999 2>/dev/null || [ $i -ge 30 ]; do sleep 1; i=$((i + 1)); done
+          sleep 2
+          check() { printf '%s\n' "$need" | while IFS= read -r n; do [ -n "$n" ] || continue; printf '%s' "$1" | grep -q -F -- "$n" || { echo "Missing ($2): $n"; exit 1; }; done; }
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
+          printf '%s\n' "$out" | grep -E 'wallet|c3pool|19999|supportxmr' || true
           check "$out" sh
           if [ "$(uname)" = Linux ]; then
             out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off --no-report)"
