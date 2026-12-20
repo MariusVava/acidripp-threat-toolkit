@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.5.4"
+$Version = "1.5.5"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -497,6 +497,10 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 # P2PInfect's Windows build sets four firewall rules named redisb, redisa, outall and selfa, all shown as "Microsoft Sync"
 # (read in the build on 20 December; Unit 42's 2023 report names the display name).
 $P2P = "$Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+$p2pBefore = Flagged   # 1.5.5: a .exe.bak counts only next to another P2PInfect finding (end of this block)
+# 1.5.5: the worm reads files named linux, windows, miner, winminer and arm_linux (and their _sign twins) from its own
+# folder, checks them and deletes them (read in its Windows build on 20 December).
+$P2PShort = "The worm deletes such files after reading them, so they last only moments; still there, they point to a copy that did not start, or to one set up to keep them (our reading)."
 $p2pRuleNames = @("redisb", "redisa", "outall", "selfa")
 $p2pRules = @(@(Get-NetFirewallRule -DisplayName "Microsoft Sync" -ErrorAction SilentlyContinue) + @(Get-NetFirewallRule -Name $p2pRuleNames -ErrorAction SilentlyContinue) | Where-Object { $_ } | Sort-Object Name -Unique)
 foreach ($rule in $p2pRules) {
@@ -523,13 +527,23 @@ foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
 $minerDirs = @($env:TEMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, (Join-Path $env:USERPROFILE "Downloads"), $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
 foreach ($d in $minerDirs) {
   foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 2MB } | Select-Object -First 4000)) {
-    if ($f.Name -like "*_sign" -and $f.Length -eq 1029) {
-      $b = New-Object byte[] 1029
-      $fs = $null
-      try { $fs = [IO.File]::OpenRead($f.FullName); [void]$fs.Read($b, 0, 1029) } catch { continue } finally { if ($fs) { $fs.Close() } }
-      if ($b[1024] -eq 0 -and $b[1025] -eq 0 -and $b[1026] -eq 0 -and ($b[1027] -eq 0x40 -or $b[1027] -eq 0x1e)) {
+    if ($f.Name -like "*_sign") {
+      $base = $f.Name.Substring(0, $f.Name.Length - 5)
+      $pair = (@("linux", "windows", "miner", "winminer", "arm_linux") -contains $base) -and (Test-Path -LiteralPath (Join-Path $f.DirectoryName $base) -PathType Leaf)
+      $lay = $false
+      if ($f.Length -eq 1029) {
+        $b = New-Object byte[] 1029
+        $fs = $null
+        try { $fs = [IO.File]::OpenRead($f.FullName); [void]$fs.Read($b, 0, 1029) } catch { } finally { if ($fs) { $fs.Close() } }
+        $lay = ($b[1024] -eq 0 -and $b[1025] -eq 0 -and $b[1026] -eq 0 -and ($b[1027] -eq 0x40 -or $b[1027] -eq 0x1e))
+      }
+      if ($pair) {
+        Warn "$($f.FullName) sits next to a file named $base. P2PInfect keeps each build it holds (linux, windows, miner, winminer, arm_linux) next to a signature file named so."
+        if ($lay) { More "Its layout matches: 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e and a file number, as in the four signature files our decoy captured on 17 December." }
+        More $P2PShort; More "Paper: $P2P"
+      } elseif ($lay) {
         Warn "$($f.FullName) has 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e and a file number, the layout of the four P2PInfect signature files our decoy captured on 17 December."
-        More "P2PInfect checks each build against such a file before it uses or serves it. Look for the program next to it. Paper: $P2P"
+        More "P2PInfect checks each build against such a file before it uses or serves it. Look for the program next to it. $P2PShort Paper: $P2P"
       }
     } elseif ($f.Name -match "^winminer(\.exe)?$") {
       $mz = $false
@@ -561,22 +575,47 @@ try {
 foreach ($k in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce")) {
   $v = $null
   try { $v = (Get-ItemProperty -LiteralPath $k -Name "MicrosoftSync" -ErrorAction Stop).MicrosoftSync } catch { }
-  if ($null -ne $v) { Warn "$k has a value MicrosoftSync ($v). P2PInfect's Windows monitor starts itself or the worm with a value of exactly this name."; More "Note the program it starts, stop it, delete the value and the program. Paper: $P2P" }
+  if ($null -eq $v) { continue }
+  $sv = [string]$v
+  $show = if ($sv.Length -gt 90) { $sv.Substring(0, 90) + "..." } else { $sv }
+  Warn "$k has a value MicrosoftSync ($show). P2PInfect's Windows monitor starts itself or the worm with a value of exactly this name."
+  # 1.5.5: the monitor writes powershell -EncodedCommand <base64 of UTF-16LE text>: its downloader. Decoded here as text
+  # only; the decoded script is never run.
+  if ($sv -match '^\s*"?powershell(?:\.exe)?"?\s+-EncodedCommand\s+(\S+)') {
+    $dec = ""
+    try { $dec = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) } catch { }
+    if ($dec.Contains("GET /windows") -and $dec.Contains("Add-MpPreference -ExclusionPath")) {
+      $peer = ""; if ($dec -match 'Connect\(\s*"([^"]+)"\s*,\s*(\d+)\s*\)') { $peer = " It asks $($Matches[1]) on port $($Matches[2]) for the worm." }
+      More "High confidence: its data is powershell -EncodedCommand, and decoded here without running it, it is P2PInfect's downloader. It adds Defender exclusions (Add-MpPreference -ExclusionPath), sends GET /windows to another infected machine, saves the worm in the temporary folder and starts it.$peer"
+    } else { More "Its data is powershell -EncodedCommand (a hidden PowerShell script), the form P2PInfect's monitor writes, but the decoded text is not its downloader. Read what it runs before you delete it." }
+  }
+  More "Note the program it starts, stop it, delete the value and the program. Paper: $P2P"
 }
 $st = @()
 if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) { $st = @(Get-ScheduledTask -TaskName "Microsoft Sync" -ErrorAction SilentlyContinue) }
 else { $null = & schtasks.exe /Query /TN "Microsoft Sync" 2>$null; if ($LASTEXITCODE -eq 0) { $st = @("Microsoft Sync") } }
 foreach ($t in $st) {
-  $act = ""
+  $act = ""; $rep = @(); $outside = $false
   try { $act = (@($t.Actions) | ForEach-Object { "$($_.Execute) $($_.Arguments)".Trim() }) -join "; " } catch { }
+  if ($act.Length -gt 160) { $act = $act.Substring(0, 160) + "..." }
+  # 1.5.5: the monitor's task repeats every 1 minute (user idle) or every 30 minutes (user active) and runs
+  # "<worm path>" <one long coded argument>, a program outside the Windows folder.
+  try { $rep = @(@($t.Triggers) | ForEach-Object { [string]$_.Repetition.Interval } | Where-Object { $_ } | ForEach-Object { [int][Xml.XmlConvert]::ToTimeSpan($_).TotalMinutes } | Sort-Object -Unique) } catch { }
+  try { $outside = @(@($t.Actions) | Where-Object { $_.Execute -and ([Environment]::ExpandEnvironmentVariables([string]$_.Execute).Trim().Trim('"') -notmatch '^([A-Za-z]:\\Windows\\|[^\\]+$)') }).Count -gt 0 } catch { }
   Warn "A scheduled task is named ""Microsoft Sync"" (runs: $act). P2PInfect's Windows monitor creates a task of exactly this name that runs every 1 or 30 minutes."
+  $detail = @()
+  if ($rep.Count) { $detail += "it repeats every " + (($rep | ForEach-Object { if ($_ -eq 1) { "1 minute" } else { "$_ minutes" } }) -join " or ") }
+  if ($outside) { $detail += "its program is outside the Windows folder" }
+  if ($detail.Count -eq 2 -and @($rep | Where-Object { $_ -eq 1 -or $_ -eq 30 }).Count) { More "This one matches the monitor's task: $($detail -join ', '). The program it runs is probably the worm." }
+  elseif ($detail.Count) { More "This one: $($detail -join ', ')." }
   More "If you did not create it, delete it and the program it runs. The same worm deletes every other scheduled task first, so check that yours are still there. Paper: $P2P"
 }
 $tmpDirs = @($env:TEMP, $env:TMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
 foreach ($d in $tmpDirs) {
   foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Force -Filter "svchost.exe" -ErrorAction SilentlyContinue)) {
-    Warn "$($f.FullName) is a program named svchost.exe outside System32 ($($f.Length) bytes). P2PInfect's Windows build writes its monitor to %TMP%\svchost.exe; the real svchost.exe lives only in System32."
-    More "Do not run it. Stop the process started from it first, then the worm. Paper: $P2P"
+    $sz = if ($f.Length -eq 170496) { " That is exactly the size of P2PInfect's monitor (170,496 bytes)." } else { "" }
+    Warn "$($f.FullName) is a program named svchost.exe outside System32 ($($f.Length) bytes). P2PInfect's Windows build writes its monitor to %TMP%\svchost.exe; the real svchost.exe lives only in System32.$sz"
+    More "Each copy the worm writes has its own hash (it writes its port and a new password into the file), so no hash list can match it; the name, the folder and the size are the signs. Do not run it. Stop the process started from it first, then the worm. Paper: $P2P"
   }
   foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force -Filter ".cache.db" -ErrorAction SilentlyContinue | Select-Object -First 50)) {
     $exe = @(Get-ChildItem -LiteralPath $f.DirectoryName -File -Force -Filter "*.exe" -ErrorAction SilentlyContinue)
@@ -585,13 +624,24 @@ foreach ($d in $tmpDirs) {
     try { $fs = [IO.File]::OpenRead($f.FullName); $b = New-Object byte[] ([Math]::Min(65536, $f.Length)); [void]$fs.Read($b, 0, $b.Length); $fs.Close(); $txt = [Text.Encoding]::ASCII.GetString($b) } catch { }
     if ($txt.StartsWith("SQLite format 3") -and $txt -match "CREATE TABLE[^(]*\bnodes\s*\(" -and $txt -match "CREATE TABLE[^(]*\bvulns\s*\(") {
       Warn "$($f.FullName) is an SQLite file with the tables nodes and vulns next to a program ($($exe[0].Name)): P2PInfect's Windows build keeps its peers and found targets in .cache.db beside itself."
+      # 1.5.5: the worm writes its miner into its own folder as <10 letters or digits>.exe and starts it with no arguments.
+      $ten = @($exe | Where-Object { $_.Name -cmatch '^[A-Za-z0-9]{10}\.(exe|EXE)$' } | ForEach-Object { $_.Name })
+      if ($ten.Count) { More "Programs here with names of 10 letters or digits: $($ten -join ', '). P2PInfect writes its miner into its own folder under such a name and starts it with no arguments; its spreaders save the worm under such names too." }
+      foreach ($rp in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and ([IO.Path]::GetDirectoryName([string]$_.ExecutablePath) -eq $f.DirectoryName) })) {
+        $cl = ([string]$rp.CommandLine).Trim(); $ep2 = [string]$rp.ExecutablePath
+        $how = if ($cl -eq $ep2 -or $cl -eq ('"' + $ep2 + '"')) { "started with no arguments, as the worm starts its miner" } else { "started with arguments" }
+        More "Running from here: process $($rp.ProcessId) ($($rp.Name)), $how."
+      }
       More "The program next to it is probably the worm. Paper: $P2P"
     } else { Look "$($f.FullName) sits next to a program ($($exe[0].Name)). P2PInfect keeps its peer list in a file of this name beside itself; this one does not hold its tables, so it is worth a look only." }
   }
 }
 foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='svchost.exe'" -ErrorAction SilentlyContinue)) {
   $ep = [string]$p.ExecutablePath
-  if ($ep -and $ep -notmatch "^[A-Za-z]:\\Windows\\(System32|SysWOW64|WinSxS)\\") { Warn "Process $($p.ProcessId) is named svchost.exe but runs from $ep. The real one runs only from System32; P2PInfect's monitor runs as %TMP%\svchost.exe."; More "Paper: $P2P" }
+  if ($ep -and $ep -notmatch "^[A-Za-z]:\\Windows\\(System32|SysWOW64|WinSxS)\\") {
+    $sz = ""; try { if ((Get-Item -LiteralPath $ep -Force -ErrorAction Stop).Length -eq 170496) { $sz = " Its program file has exactly the size of P2PInfect's monitor (170,496 bytes)." } } catch { }
+    Warn "Process $($p.ProcessId) is named svchost.exe but runs from $ep. The real one runs only from System32; P2PInfect's monitor runs as %TMP%\svchost.exe.$sz"; More "Paper: $P2P"
+  }
 }
 if ($IsAdmin -and (Get-Command Get-MpPreference -ErrorAction SilentlyContinue)) {
   $ex = @()
@@ -614,9 +664,23 @@ foreach ($d in $tmpDirs) {
   foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force -Filter "*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 12MB } | Select-Object -First 300)) {
     $txt = ""
     try { $txt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($f.FullName)) } catch { continue }
-    if ($txt.Contains($forced[0]) -and $txt.Contains($forced[1])) { Warn "$($f.FullName) holds $($forced[0]) and $($forced[1]): the values P2PInfect's Windows miner (XMRig 6.19.2, rebuilt by its operator) forces for -u and -o."; More "Do not run it. Paper: $P2P" }
+    if ($txt.Contains($forced[0]) -and $txt.Contains($forced[1])) { Warn "$($f.FullName) holds $($forced[0]) and $($forced[1]): the values P2PInfect's Windows miner (XMRig 6.19.2, rebuilt by its operator) forces for -u and -o."; More "The worm writes this miner into its own folder under 10 random letters or digits plus .exe and starts it with no arguments, so the worm is probably in the same folder. Do not run it. Paper: $P2P" }
     elseif ($txt.Contains($forced[0])) { Look "$($f.FullName) holds the text $($forced[0]), which P2PInfect's Windows miner forces as its user. Worth a look." }
   }
+}
+# 1.5.5: P2PInfect's Windows build kills processes that use 50 % of the processor or more or that connect to ports 22,
+# 23, 2222 or 6379, and renames their program file to <name>.exe.bak (cmd.exe, python.exe, python3.exe, java.exe and
+# javaw.exe are killed but not renamed). Installers leave .exe.bak files too, so one counts only next to another
+# P2PInfect finding above; otherwise it is an info line. Bounded: a few folders, three levels deep, 20 files at most.
+$p2pHits = (Flagged) - $p2pBefore
+$bakDirs = @(${env:ProgramFiles}, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:USERPROFILE, $env:PUBLIC, $env:TEMP, $env:APPDATA, $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+$bak = @(foreach ($d in $bakDirs) { Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force -Filter "*.exe.bak" -ErrorAction SilentlyContinue | Select-Object -First 20 }) | Sort-Object FullName -Unique | Select-Object -First 20
+if ($bak.Count) {
+  $names = ($bak | Select-Object -First 5 | ForEach-Object { $_.FullName }) -join ", "
+  if ($p2pHits -gt 0) {
+    Look "$($bak.Count) program files renamed to .exe.bak, for example $names. P2PInfect's Windows build kills rival programs (heavy processor use, or connections to ports 22, 23, 2222 or 6379) and renames their program files so. Together with the P2PInfect signs above, check whether you renamed these yourself."
+    More "A renamed program no longer starts. Once the worm is gone, rename the ones you need back. Paper: $P2P"
+  } else { Info "$($bak.Count) program files end in .exe.bak, for example $names. P2PInfect renames the programs it kills this way, but installers and updates do too; with no other P2PInfect sign here, this is information only." }
 }
 # PowerShell's own log keeps suspicious script blocks even without extra logging. The WinRM attacker on our decoy ran these.
 if ($IsAdmin) {

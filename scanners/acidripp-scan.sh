@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.5.4"
+VERSION="1.5.5"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -704,16 +704,20 @@ p2psign() {  # file -> true when it has that layout
   case "$(od -An -tx1 -j1024 -N4 "$1" 2>/dev/null | tr -d ' \n')" in 00000040|0000001e) return 0 ;; esac
   return 1
 }
+# 1.5.5: the worm reads these files from its own folder, checks them and deletes them (read in its Windows build on 20
+# December; our reading: the Linux build, which the SSH spreader copies next to them in /tmp, does the same).
+P2PSHORT="The worm deletes them after reading them, so they last only moments; still there, they point to a copy that did not start, or to one set up to keep them (our reading)."
 SIGNLAYOUT="1,029 bytes ending in 00 00 00 40 or 00 00 00 1e and a file number, the layout of the four P2PInfect signature files our decoy captured on 17 December"
 for n in linux windows arm_linux miner winminer; do
   f="/tmp/$n"
   if [ -e "${f}_sign" ]; then
     warn "${f}_sign exists: P2PInfect keeps each build it serves to other members ($n) next to a signature file with this name."
     p2psign "${f}_sign" && more "Its layout matches: $SIGNLAYOUT."
+    more "$P2PSHORT"
     more "Paper: $P2P"
   elif [ -f "$f" ]; then
     case "$(magic "$f")" in
-      7f454c46*|4d5a*) warn "$f is a program under a name P2PInfect gives the builds it stores for other members (linux, windows, arm_linux, miner, winminer). Paper: $P2P" ;;
+      7f454c46*|4d5a*) warn "$f is a program under a name P2PInfect gives the builds it stores for other members (linux, windows, arm_linux, miner, winminer). Paper: $P2P"; more "$P2PSHORT" ;;
       *) look "$f exists. P2PInfect stores its builds in /tmp under this name; this one is not a program, so it is probably harmless." ;;
     esac
   fi
@@ -736,6 +740,27 @@ if [ -f /tmp/.opass ]; then
     warn "/tmp/.opass exists and holds one short line (not shown). P2PInfect's SSH spreader writes the password that worked on this machine into exactly this file; ours held 123456."
     more "Change that password everywhere it is used, then look for the other P2PInfect signs above. Paper: $P2P"
   else look "/tmp/.opass exists. P2PInfect writes the password that worked into a file with this name; this one holds more than one short line, so it is worth a look."; fi
+fi
+# 1.5.5: P2PInfect's Linux build binds the abstract UNIX socket @hello_botnet as its lock, so that only one copy runs
+# (read in the Linux build on 20 December; the same name as its Windows mutex). The socket is bound but not listening,
+# so ss -xl does not show it; /proc/net/unix and ss -xa do. Inode -> process through /proc/<pid>/fd (all with root).
+HB=""
+if [ -r /proc/net/unix ]; then
+  HB="$(awk '$NF == "@hello_botnet" {print $7}' /proc/net/unix 2>/dev/null | head -n 5 | tr '\n' ' ')"
+elif have ss; then
+  ss -xa 2>/dev/null | grep -q -F '@hello_botnet' && HB="x"
+fi
+if [ -n "$HB" ]; then
+  warn "The abstract UNIX socket @hello_botnet exists: P2PInfect's Linux build takes exactly this name as its lock, so that only one copy runs (its Windows build names its mutex the same)."
+  pids=""
+  for ino in $HB; do
+    [ "$ino" = x ] && continue
+    pids="$pids$(ls -l /proc/[0-9]*/fd/ 2>/dev/null | awk -v s="socket:[$ino]" '/^\/proc\/[0-9]+\/fd\/?:$/ {split($0, a, "/"); pid = a[3]; next} index($0, "-> " s) {print pid}' | sort -u | head -n 3 | tr '\n' ' ')"
+  done
+  if [ -n "$pids" ]; then
+    for pid in $pids; do more "Held by process $pid ($(readlink "/proc/$pid/exe" 2>/dev/null || echo 'program not readable'))."; done
+  else more "Run the scan with sudo to see which process holds it (or: sudo ss -xap | grep hello_botnet)."; fi
+  more "Keep a copy of that program, stop it, then look for the other P2PInfect signs above. Paper: $P2P"
 fi
 # P2PInfect's Windows miner (17 December) is XMRig set to this wallet and pool.supportxmr.com:443 without TLS. A setting
 # file or script that names the wallet is a sign of the same operator; the pool alone is public and used by many.
