@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.5.3"
+VERSION="1.5.4"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -725,12 +725,17 @@ for d in /tmp /var/tmp /dev/shm; do
     p2psign "$f" && { warn "$f has $SIGNLAYOUT."; more "P2PInfect checks each build against such a file before it uses or serves it. Look for the program next to it. Paper: $P2P"; }
   done
 done
-# 17 December: P2PInfect's download command now also runs echo 123456 > /tmp/.opass.
+# 17 December: P2PInfect's download command now also runs echo 123456 > /tmp/.opass. The SSH spreader decoded from its
+# Windows build (20 December) writes the password that worked on the machine into this file, so any content counts.
+# The content is a password: it is never shown.
 if [ -f /tmp/.opass ]; then
   if [ "$(head -c 64 /tmp/.opass 2>/dev/null | tr -d '\r\n')" = 123456 ]; then
     warn "/tmp/.opass holds 123456: P2PInfect's download command of 17 December writes exactly this file before it starts the worm."
     more "Look for the other P2PInfect signs above (files in /tmp, libs.so.1, wgbtx and clbtx). Paper: $P2P"
-  else look "/tmp/.opass exists. P2PInfect's download command of 17 December writes 123456 to a file with this name; this one holds something else."; fi
+  elif [ "$(wc -l < /tmp/.opass 2>/dev/null | tr -d ' ')" -le 1 ] && [ "$(wc -c < /tmp/.opass 2>/dev/null | tr -d ' ')" -le 128 ]; then
+    warn "/tmp/.opass exists and holds one short line (not shown). P2PInfect's SSH spreader writes the password that worked on this machine into exactly this file; ours held 123456."
+    more "Change that password everywhere it is used, then look for the other P2PInfect signs above. Paper: $P2P"
+  else look "/tmp/.opass exists. P2PInfect writes the password that worked into a file with this name; this one holds more than one short line, so it is worth a look."; fi
 fi
 # P2PInfect's Windows miner (17 December) is XMRig set to this wallet and pool.supportxmr.com:443 without TLS. A setting
 # file or script that names the wallet is a sign of the same operator; the pool alone is public and used by many.
@@ -748,6 +753,43 @@ done
 sort -u "$WORK/walletfiles" | while IFS= read -r f; do
   warn "$f names the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL, XMRig with pool.supportxmr.com:443): the miner our decoy captured on 17 December mines to it."
   more "Find and stop the miner (it uses every processor core), then look for the other P2PInfect signs above. Paper: $P2P"
+done
+
+# P2PInfect's Redis spreader (read in its Windows build on 20 December): it writes a cron file or an SSH key through
+# CONFIG SET dir / dbfilename (the file then starts with Redis's own REDIS00xx header), uses CVE-2022-0543, or makes
+# Redis a replica of a peer that hands over exp.so and loads it with MODULE LOAD (the Redis log checks in section 10
+# already catch that module and a master on the internet). Settings and files only.
+P2PSSHKEY="SHA256:oN0PnU4YY0KT5X6+s8tJWpRHvSeizYg2rsi8pNxIStw"
+for f in /var/spool/cron/* /var/spool/cron/crontabs/* /var/spool/cron/tabs/* /etc/cron.d/* /etc/crontab; do
+  [ -f "$f" ] && [ -r "$f" ] || continue
+  grep -a -q -E 'REDIS0[0-9]{3}' "$f" 2>/dev/null || continue
+  warn "$f starts with or holds a Redis dump header (REDIS00..): Redis was made to write this cron file, as P2PInfect's Redis spreader does with CONFIG SET dir /var/spool/cron/."
+  more "Remove the file, give Redis a password, keep it off the internet and update it. Paper: $P2P"
+done
+for f in /root/.ssh/authorized_keys /root/.ssh/authorized_keys2 /home/*/.ssh/authorized_keys /home/*/.ssh/authorized_keys2 /var/root/.ssh/authorized_keys /Users/*/.ssh/authorized_keys "$HOME/.ssh/authorized_keys"; do
+  [ -r "$f" ] && echo "$f"
+done | sort -u | while IFS= read -r f; do
+  if grep -a -q -E 'REDIS0[0-9]{3}' "$f" 2>/dev/null; then
+    warn "$f holds a Redis dump header (REDIS00..): Redis was made to write this key file, as P2PInfect's Redis spreader does with CONFIG SET dir /root/.ssh/."
+    more "Remove the keys you do not know, then close Redis. Paper: $P2P"
+  fi
+  if have ssh-keygen && ssh-keygen -lf "$f" 2>/dev/null | grep -q -F -e "$P2PSSHKEY"; then
+    warn "$f holds the SSH key P2PInfect's Redis spreader writes ($P2PSSHKEY). Whoever has the matching key can sign in."
+    more "Remove that line, then look for the other P2PInfect signs. Paper: $P2P"
+  fi
+done
+for f in /etc/redis/redis.conf /etc/redis/*.conf /etc/redis.conf /etc/redis-*.conf /usr/local/etc/redis.conf /opt/homebrew/etc/redis.conf /usr/local/etc/redis/*.conf; do
+  [ -f "$f" ] && [ -r "$f" ] && echo "$f"
+done | sort -u | while IFS= read -r f; do
+  if grep -q -i -E '^[[:space:]]*loadmodule[[:space:]].*exp\.(so|dll)' "$f"; then
+    warn "$f loads a module named exp.so or exp.dll: P2PInfect's Redis module has this name."; more "Remove the line, restart Redis and delete the file. Paper: $P2P"
+  fi
+  if grep -q -i -E '^[[:space:]]*masterauth[[:space:]]+"?windows"?[[:space:]]*$' "$f" || grep -q -i -E '^[[:space:]]*(dir[[:space:]]+"?/var/spool/cron|dbfilename[[:space:]]+"?(root|authorized_keys|exp\.so|exp\.dll)"?[[:space:]]*$)' "$f"; then
+    warn "$f has a setting P2PInfect's Redis spreader sets (masterauth windows, dir /var/spool/cron, or dbfilename root, authorized_keys or exp.so), saved into the file."
+    more "Put your own settings back, give Redis a password and keep it off the internet. Paper: $P2P"
+  fi
+  r="$(grep -i -E '^[[:space:]]*(replicaof|slaveof)[[:space:]]+[^[:space:]]+' "$f" | head -n 1 | awk '{print $2 ":" $3}')"
+  [ -n "$r" ] && look "$f makes this Redis a replica of $r. P2PInfect's Redis spreader points Redis at a peer that hands over its module; make sure you set this up."
 done
 
 # spider (2 to 11 December): on an ASUS router the AiCloud chain writes the installer into /etc/cert.pem.1 and runs it.

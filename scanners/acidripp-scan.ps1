@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.5.3"
+$Version = "1.5.4"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -494,18 +494,25 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     }
   }
 }
-# P2PInfect (13 December) pushes a Windows build too; its text and Unit 42's report name a firewall rule "Microsoft Sync".
-foreach ($rule in @(Get-NetFirewallRule -DisplayName "Microsoft Sync" -ErrorAction SilentlyContinue)) {
+# P2PInfect's Windows build sets four firewall rules named redisb, redisa, outall and selfa, all shown as "Microsoft Sync"
+# (read in the build on 20 December; Unit 42's 2023 report names the display name).
+$P2P = "$Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+$p2pRuleNames = @("redisb", "redisa", "outall", "selfa")
+$p2pRules = @(@(Get-NetFirewallRule -DisplayName "Microsoft Sync" -ErrorAction SilentlyContinue) + @(Get-NetFirewallRule -Name $p2pRuleNames -ErrorAction SilentlyContinue) | Where-Object { $_ } | Sort-Object Name -Unique)
+foreach ($rule in $p2pRules) {
   $prog = [string](($rule | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue).Program)
   $port = [string](($rule | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue).LocalPort)
-  $msg = "A firewall rule is named ""Microsoft Sync"" (direction $($rule.Direction), program $prog, port $port). P2PInfect, whose Windows build was pushed to our decoy on 13 December, names its firewall rule exactly so."
-  if ($prog -match "\\(Temp|AppData|Users\\Public|ProgramData)\\") { Warn "$msg The program sits in a folder malware writes to." } else { Look $msg }
-  More "If you did not create it, find the program it allows and the account that added it (we did not run the Windows build, so where it puts its files is not known to us). Paper: $Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+  if ($p2pRuleNames -contains [string]$rule.Name) {
+    Warn "A firewall rule has the name $($rule.Name) (shown as ""$($rule.DisplayName)"", direction $($rule.Direction), port $port). P2PInfect's Windows build sets four rules named redisb, redisa, outall and selfa, all shown as ""Microsoft Sync"": Redis port 6379 closed to all but its current clients, all outbound traffic allowed, its own port opened."
+  } else {
+    $msg = "A firewall rule is named ""Microsoft Sync"" (direction $($rule.Direction), program $prog, port $port). P2PInfect's Windows build names its firewall rules exactly so."
+    if ($prog -match "\\(Temp|AppData|Users\\Public|ProgramData)\\") { Warn "$msg The program sits in a folder malware writes to." } else { Look $msg }
+  }
+  More "If you did not create it, look for the other P2PInfect signs below (a task and a start-up value named Microsoft Sync, svchost.exe in a temporary folder). Paper: $P2P"
 }
 # P2PInfect's Windows miner (17 December): XMRig 6.19.2 set to one Monero wallet and pool.supportxmr.com:443 without TLS,
 # pushed as winminer next to a 1,029-byte winminer_sign (1,024 bytes, then 00 00 00 40 or 00 00 00 1e and a file number).
 # The wallet is written in two parts, so that this script and its report never hold it whole and never match themselves.
-$P2P = "$Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
 $P2PWallet = "4BDcc1fBZ26HAzPpYHKczqe95AKoURDM6Emnw" + "bPfWBqJHgLEXaZSpQYM8pym2Jt8JJRNT5vjKHAU1B1mmCCJT9vJHaG2QRL"
 foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
   $cl = [string]$p.CommandLine; $pn = [string]$p.Name
@@ -541,6 +548,75 @@ if (Get-Command Get-DnsClientCache -ErrorAction SilentlyContinue) {
   # A hosts line that sends the pool to 0.0.0.0 or 127.0.0.1 blocks it; that is not a finding.
   $pool = @(Get-DnsClientCache -ErrorAction SilentlyContinue | Where-Object { "$($_.Entry)".ToLower().EndsWith("supportxmr.com") -and "$($_.Data)" -notmatch "^(0\.0\.0\.0|127\.|::1?$)" } | ForEach-Object { $_.Entry } | Sort-Object -Unique)
   foreach ($e in $pool) { Look "This machine recently looked up $e, a public Monero mining pool. P2PInfect's Windows miner (17 December) mines there on port 443 without TLS; so do many other miners. Make sure a miner on this machine is yours."; More "Find the program: Get-NetTCPConnection -RemotePort 443 | Select RemoteAddress, OwningProcess, then Get-Process -Id <number>. Paper: $P2P" }
+}
+# P2PInfect's Windows build, decompiled on 20 December (read in the code, not run): it takes the mutex hello_botnet,
+# deletes every scheduled task, writes a monitor to %TMP%\svchost.exe that sets the value MicrosoftSync under Run and
+# RunOnce (HKCU and HKLM) and a task "Microsoft Sync", keeps its peers in .cache.db next to itself, and its Redis payload
+# adds Defender exclusions for the temporary folder and the Redis folder. Its Windows miner forces -o and -u to
+# www.baidu.com:3333 and fuckxmruser. Read-only checks; nothing is changed.
+$hb = $null
+try {
+  if ([System.Threading.Mutex]::TryOpenExisting("hello_botnet", [ref]$hb)) { Warn "A program on this machine holds the mutex hello_botnet: P2PInfect's Windows build takes exactly this one so that only one copy runs."; More "Find it with the checks below (svchost.exe in a temporary folder, a task named Microsoft Sync). Paper: $P2P" }
+} catch [System.UnauthorizedAccessException] { Warn "The mutex hello_botnet exists (owned by another account): P2PInfect's Windows build takes exactly this one."; More "Paper: $P2P" } catch { } finally { if ($hb) { $hb.Dispose() } }
+foreach ($k in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce")) {
+  $v = $null
+  try { $v = (Get-ItemProperty -LiteralPath $k -Name "MicrosoftSync" -ErrorAction Stop).MicrosoftSync } catch { }
+  if ($null -ne $v) { Warn "$k has a value MicrosoftSync ($v). P2PInfect's Windows monitor starts itself or the worm with a value of exactly this name."; More "Note the program it starts, stop it, delete the value and the program. Paper: $P2P" }
+}
+$st = @()
+if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) { $st = @(Get-ScheduledTask -TaskName "Microsoft Sync" -ErrorAction SilentlyContinue) }
+else { $null = & schtasks.exe /Query /TN "Microsoft Sync" 2>$null; if ($LASTEXITCODE -eq 0) { $st = @("Microsoft Sync") } }
+foreach ($t in $st) {
+  $act = ""
+  try { $act = (@($t.Actions) | ForEach-Object { "$($_.Execute) $($_.Arguments)".Trim() }) -join "; " } catch { }
+  Warn "A scheduled task is named ""Microsoft Sync"" (runs: $act). P2PInfect's Windows monitor creates a task of exactly this name that runs every 1 or 30 minutes."
+  More "If you did not create it, delete it and the program it runs. The same worm deletes every other scheduled task first, so check that yours are still there. Paper: $P2P"
+}
+$tmpDirs = @($env:TEMP, $env:TMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+foreach ($d in $tmpDirs) {
+  foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Force -Filter "svchost.exe" -ErrorAction SilentlyContinue)) {
+    Warn "$($f.FullName) is a program named svchost.exe outside System32 ($($f.Length) bytes). P2PInfect's Windows build writes its monitor to %TMP%\svchost.exe; the real svchost.exe lives only in System32."
+    More "Do not run it. Stop the process started from it first, then the worm. Paper: $P2P"
+  }
+  foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force -Filter ".cache.db" -ErrorAction SilentlyContinue | Select-Object -First 50)) {
+    $exe = @(Get-ChildItem -LiteralPath $f.DirectoryName -File -Force -Filter "*.exe" -ErrorAction SilentlyContinue)
+    if (-not $exe.Count) { continue }
+    $txt = ""
+    try { $fs = [IO.File]::OpenRead($f.FullName); $b = New-Object byte[] ([Math]::Min(65536, $f.Length)); [void]$fs.Read($b, 0, $b.Length); $fs.Close(); $txt = [Text.Encoding]::ASCII.GetString($b) } catch { }
+    if ($txt.StartsWith("SQLite format 3") -and $txt -match "CREATE TABLE[^(]*\bnodes\s*\(" -and $txt -match "CREATE TABLE[^(]*\bvulns\s*\(") {
+      Warn "$($f.FullName) is an SQLite file with the tables nodes and vulns next to a program ($($exe[0].Name)): P2PInfect's Windows build keeps its peers and found targets in .cache.db beside itself."
+      More "The program next to it is probably the worm. Paper: $P2P"
+    } else { Look "$($f.FullName) sits next to a program ($($exe[0].Name)). P2PInfect keeps its peer list in a file of this name beside itself; this one does not hold its tables, so it is worth a look only." }
+  }
+}
+foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='svchost.exe'" -ErrorAction SilentlyContinue)) {
+  $ep = [string]$p.ExecutablePath
+  if ($ep -and $ep -notmatch "^[A-Za-z]:\\Windows\\(System32|SysWOW64|WinSxS)\\") { Warn "Process $($p.ProcessId) is named svchost.exe but runs from $ep. The real one runs only from System32; P2PInfect's monitor runs as %TMP%\svchost.exe."; More "Paper: $P2P" }
+}
+if ($IsAdmin -and (Get-Command Get-MpPreference -ErrorAction SilentlyContinue)) {
+  $ex = @()
+  try { $ex = @((Get-MpPreference -ErrorAction Stop).ExclusionPath) | Where-Object { $_ } } catch { }
+  $tmpNorm = @($env:TEMP, $env:TMP, (Join-Path $env:windir "Temp"), [IO.Path]::GetTempPath()) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd("\").ToLowerInvariant() } | Select-Object -Unique
+  foreach ($e in $ex) {
+    $n = ([Environment]::ExpandEnvironmentVariables([string]$e)).TrimEnd("\").ToLowerInvariant()
+    if ($tmpNorm -contains $n) { Warn "Microsoft Defender does not scan $e, a temporary folder. P2PInfect's Redis payload adds exactly this exclusion before it saves the worm there; other malware does the same."; More "Remove it unless you added it on purpose (Remove-MpPreference -ExclusionPath ""$e""), then run a full scan. Paper: $P2P" }
+    elseif ($n -match "redis") { Look "Microsoft Defender does not scan $e, a Redis folder. P2PInfect's Redis payload excludes Redis's working folder; make sure you added this yourself." }
+  }
+} elseif (-not $IsAdmin) { Skip "Microsoft Defender's exclusions cannot be read without administrator rights." }
+# The forced texts of P2PInfect's Windows miner: visible in an unpacked copy or in a command line (the packed file hides
+# them; the list's hash check covers the captured file). Written in two parts, so that this script never matches itself.
+$forced = @(("fuckxmr" + "user"), ("www.baidu" + ".com:3333"))
+foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+  $cl = [string]$p.CommandLine
+  foreach ($s in $forced) { if ($cl.Contains($s)) { Warn "Process $($p.ProcessId) ($($p.Name)) has $s in its command line: P2PInfect's Windows miner forces its pool and user to these values."; More "Paper: $P2P"; break } }
+}
+foreach ($d in $tmpDirs) {
+  foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force -Filter "*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 12MB } | Select-Object -First 300)) {
+    $txt = ""
+    try { $txt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($f.FullName)) } catch { continue }
+    if ($txt.Contains($forced[0]) -and $txt.Contains($forced[1])) { Warn "$($f.FullName) holds $($forced[0]) and $($forced[1]): the values P2PInfect's Windows miner (XMRig 6.19.2, rebuilt by its operator) forces for -u and -o."; More "Do not run it. Paper: $P2P" }
+    elseif ($txt.Contains($forced[0])) { Look "$($f.FullName) holds the text $($forced[0]), which P2PInfect's Windows miner forces as its user. Worth a look." }
+  }
 }
 # PowerShell's own log keeps suspicious script blocks even without extra logging. The WinRM attacker on our decoy ran these.
 if ($IsAdmin) {
