@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.5.1"
+$Version = "1.5.2"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -277,7 +277,7 @@ if ($ThirdParty.Count -gt 0) {
   }
   if ($hits -eq 0) { Ok "$done files compared with $($Hashes.Count) captured malware files and $($ThirdParty.Count) reported by another researcher: no match." }
   More "Checked: your temporary folder, the Windows temporary folder, the Public folder and Downloads, three levels deep, files under 20 MB."
-  More "The files our decoys have captured so far were built for Linux devices and Android, so a match on Windows would be unusual."
+  More "Most files our decoys have captured were built for Linux devices and Android. The Windows ones so far are P2PInfect's Windows build and its Windows miner (13 and 17 December)."
 }
 
 # ---- 4. malware servers --------------------------------------------------------------------------------
@@ -369,13 +369,13 @@ if ($IsAdmin) {
   }
 }
 $iis = @(Get-ChildItem -Path "C:\inetpub\logs\LogFiles\*\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 6)
-$WebLines = New-Object System.Collections.Generic.List[object]       # ip, method, url, status, path, user agent
+$WebLines = New-Object System.Collections.Generic.List[object]       # ip, method, url, status, path, user agent, protocol version
 foreach ($log in $iis) {
-  $iIp = -1; $iStem = -1; $iQuery = -1; $iStatus = -1; $iMethod = -1; $iUa = -1
+  $iIp = -1; $iStem = -1; $iQuery = -1; $iStatus = -1; $iMethod = -1; $iUa = -1; $iVer = -1
   foreach ($line in @(Get-Content -LiteralPath $log.FullName -Tail 200000)) {
     if ($line.StartsWith("#Fields:")) {
       $f = $line.Substring(8).Trim() -split " "
-      $iIp = [Array]::IndexOf($f, "c-ip"); $iStem = [Array]::IndexOf($f, "cs-uri-stem"); $iQuery = [Array]::IndexOf($f, "cs-uri-query"); $iStatus = [Array]::IndexOf($f, "sc-status"); $iMethod = [Array]::IndexOf($f, "cs-method"); $iUa = [Array]::IndexOf($f, "cs(User-Agent)")
+      $iIp = [Array]::IndexOf($f, "c-ip"); $iStem = [Array]::IndexOf($f, "cs-uri-stem"); $iQuery = [Array]::IndexOf($f, "cs-uri-query"); $iStatus = [Array]::IndexOf($f, "sc-status"); $iMethod = [Array]::IndexOf($f, "cs-method"); $iUa = [Array]::IndexOf($f, "cs(User-Agent)"); $iVer = [Array]::IndexOf($f, "cs-version")
       continue
     }
     if ($line.StartsWith("#") -or $iStem -lt 0) { continue }
@@ -385,7 +385,8 @@ foreach ($log in $iis) {
     $ip = if ($iIp -ge 0 -and $iIp -lt $c.Count) { $c[$iIp] } else { "" }
     $method = if ($iMethod -ge 0 -and $iMethod -lt $c.Count) { $c[$iMethod] } else { "" }
     $ua = if ($iUa -ge 0 -and $iUa -lt $c.Count) { $c[$iUa] } else { "" }
-    $WebLines.Add(@($ip, $method, $url, $status, $stem, $ua))
+    $ver = if ($iVer -ge 0 -and $iVer -lt $c.Count) { $c[$iVer] } else { "" }
+    $WebLines.Add(@($ip, $method, $url, $status, $stem, $ua, $ver))
   }
 }
 
@@ -500,6 +501,46 @@ foreach ($rule in @(Get-NetFirewallRule -DisplayName "Microsoft Sync" -ErrorActi
   $msg = "A firewall rule is named ""Microsoft Sync"" (direction $($rule.Direction), program $prog, port $port). P2PInfect, whose Windows build was pushed to our decoy on 13 December, names its firewall rule exactly so."
   if ($prog -match "\\(Temp|AppData|Users\\Public|ProgramData)\\") { Warn "$msg The program sits in a folder malware writes to." } else { Look $msg }
   More "If you did not create it, find the program it allows and the account that added it (we did not run the Windows build, so where it puts its files is not known to us). Paper: $Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+}
+# P2PInfect's Windows miner (17 December): XMRig 6.19.2 set to one Monero wallet and pool.supportxmr.com:443 without TLS,
+# pushed as winminer next to a 1,029-byte winminer_sign (1,024 bytes, then 00 00 00 40 or 00 00 00 1e and a file number).
+# The wallet is written in two parts, so that this script and its report never hold it whole and never match themselves.
+$P2P = "$Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+$P2PWallet = "4BDcc1fBZ26HAzPpYHKczqe95AKoURDM6Emnw" + "bPfWBqJHgLEXaZSpQYM8pym2Jt8JJRNT5vjKHAU1B1mmCCJT9vJHaG2QRL"
+foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+  $cl = [string]$p.CommandLine; $pn = [string]$p.Name
+  if ($cl.Contains($P2PWallet)) { Warn "Process $($p.ProcessId) ($pn) carries the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL) in its command line: it mines for the operator whose miner our decoy captured on 17 December."; More "Program file: $($p.ExecutablePath). Stop it, delete the file and look for how it started (scheduled tasks, start-up entries). Paper: $P2P" }
+  elseif ($cl -match "supportxmr\.com") { Look "Process $($p.ProcessId) ($pn) names pool.supportxmr.com in its command line, a public Monero mining pool. P2PInfect's Windows miner mines there; make sure this miner is yours." }
+  elseif ($pn -match "^winminer(\.exe)?$") { Warn "Process $($p.ProcessId) is named $pn, the name P2PInfect gives its Windows miner (XMRig). Program file: $($p.ExecutablePath)"; More "Paper: $P2P" }
+}
+$minerDirs = @($env:TEMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, (Join-Path $env:USERPROFILE "Downloads"), $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+foreach ($d in $minerDirs) {
+  foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 2MB } | Select-Object -First 4000)) {
+    if ($f.Name -like "*_sign" -and $f.Length -eq 1029) {
+      $b = New-Object byte[] 1029
+      $fs = $null
+      try { $fs = [IO.File]::OpenRead($f.FullName); [void]$fs.Read($b, 0, 1029) } catch { continue } finally { if ($fs) { $fs.Close() } }
+      if ($b[1024] -eq 0 -and $b[1025] -eq 0 -and $b[1026] -eq 0 -and ($b[1027] -eq 0x40 -or $b[1027] -eq 0x1e)) {
+        Warn "$($f.FullName) has 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e and a file number, the layout of the four P2PInfect signature files our decoy captured on 17 December."
+        More "P2PInfect checks each build against such a file before it uses or serves it. Look for the program next to it. Paper: $P2P"
+      }
+    } elseif ($f.Name -match "^winminer(\.exe)?$") {
+      $mz = $false
+      try { $fs = [IO.File]::OpenRead($f.FullName); $mz = ($fs.ReadByte() -eq 0x4D -and $fs.ReadByte() -eq 0x5A); $fs.Close() } catch { }
+      if ($mz) { Warn "$($f.FullName) is a program named winminer, the name P2PInfect gives its Windows miner (XMRig)."; More "Do not run it. Paper: $P2P" }
+      else { Look "$($f.FullName) has the name P2PInfect gives its Windows miner, but it is not a program." }
+    } elseif ($f.Extension -match "^\.(json|cmd|bat|ps1|vbs|conf|cfg|ini)$" -and $f.Length -lt 1MB -and $f.FullName -notlike "*acidripp-scan*") {
+      if (Select-String -LiteralPath $f.FullName -SimpleMatch $P2PWallet -Quiet -ErrorAction SilentlyContinue) {
+        Warn "$($f.FullName) names the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL, XMRig with pool.supportxmr.com:443): the miner our decoy captured on 17 December mines to it."
+        More "Find and stop the miner (it uses every processor core). Paper: $P2P"
+      }
+    }
+  }
+}
+if (Get-Command Get-DnsClientCache -ErrorAction SilentlyContinue) {
+  # A hosts line that sends the pool to 0.0.0.0 or 127.0.0.1 blocks it; that is not a finding.
+  $pool = @(Get-DnsClientCache -ErrorAction SilentlyContinue | Where-Object { "$($_.Entry)".ToLower().EndsWith("supportxmr.com") -and "$($_.Data)" -notmatch "^(0\.0\.0\.0|127\.|::1?$)" } | ForEach-Object { $_.Entry } | Sort-Object -Unique)
+  foreach ($e in $pool) { Look "This machine recently looked up $e, a public Monero mining pool. P2PInfect's Windows miner (17 December) mines there on port 443 without TLS; so do many other miners. Make sure a miner on this machine is yours."; More "Find the program: Get-NetTCPConnection -RemotePort 443 | Select RemoteAddress, OwningProcess, then Get-Process -Id <number>. Paper: $P2P" }
 }
 # PowerShell's own log keeps suspicious script blocks even without extra logging. The WinRM attacker on our decoy ran these.
 if ($IsAdmin) {
@@ -627,6 +668,10 @@ if ($WebLines.Count -gt 0) {
     if ($asusGood -gt 0) { Warn "$asusText, $asusGood answered with success."; More "This web server is not an ASUS router, so a success is most likely its normal page. If it is, install the current firmware and turn AiCloud off." }
     else { Look "$asusText, none answered with success. Our decoys recorded the same requests." }
   }
+  # The dvrHelper / jkl bot asks its download server for its target list with exactly GET /b2 HTTP/1.0 and no Host line
+  # (answered for the first time on 17 December). IIS writes the protocol only when the cs-version field is on.
+  $b2 = @($WebLines | Where-Object { $_[1] -eq "GET" -and $_[2] -eq "/b2" -and ($_.Count -lt 7 -or -not $_[6] -or $_[6] -eq "HTTP/1.0") }).Count
+  if ($b2 -gt 0) { Look "$b2 requests for /b2 are in the log (over HTTP/1.0 where the log records it): exactly what the dvrHelper / jkl bot sends to its download server on port 80 to fetch its target list (a plain list of address blocks to scan)."; More "If this server never served such a list, the requests come from infected devices that take it for that server, or from a scan; the addresses in the log are the devices. Paper: $Base/en/research/malware-analysis/mirai-fork-ethereum-names/" }
   # The spider bot's flood module sends the user agent Spider-UA (reported by the HoneypotFind project).
   $sua = @($WebLines | Where-Object { $_.Count -gt 5 -and $_[5] -eq "Spider-UA" }).Count
   if ($sua -gt 0) { Look "$sua requests in the log come from the user agent Spider-UA, which the spider bot's flood module sends (reported by the HoneypotFind project, github.com/ryzetv7505/HoneypotFind). Block the addresses or ask your host for flood protection." }

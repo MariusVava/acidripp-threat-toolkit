@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.5.1"
+VERSION="1.5.2"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -351,7 +351,8 @@ else
   { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty"; } > "$WORK/hashlist"
   : > "$WORK/files"
   for d in /tmp /var/tmp /dev/shm /mnt /run/user /data/local/tmp; do
-    [ -d "$d" ] && find "$d" -xdev -maxdepth 3 -type f -size -20000k 2>/dev/null | head -n 4000 >> "$WORK/files"
+    # "$d/": on macOS /tmp is a link to /private/tmp, and find does not enter a link named on its command line
+    [ -d "$d" ] && find "$d/" -xdev -maxdepth 3 -type f -size -20000k 2>/dev/null | head -n 4000 >> "$WORK/files"
   done
   # Where the spider installers save the bot: /dev/.sp, or .s<process number> in the first writable of these folders.
   for d in /dev /usr/bin /usr/sbin /bin /sbin /var/run; do
@@ -696,10 +697,19 @@ for f in /root/.bashrc /home/*/.bashrc /Users/*/.bashrc "$HOME/.bashrc"; do [ -r
   if grep -q -F 'libs.so.1' "$f"; then warn "$f preloads libs.so.1 (LD_PRELOAD): P2PInfect's hiding library, loaded for that user."
   else look "$f sets LD_PRELOAD, which loads a library into every program that user starts. Malware hides this way (P2PInfect does it through .bashrc); make sure it is yours."; fi
 done
+# The four _sign files pushed on 17 December are 1,029 bytes: 1,024 bytes (our reading: a signature), a 4-byte number
+# (00 00 00 40 for the worm's builds, 00 00 00 1e for the miners) and the file's number (01 to 04).
+p2psign() {  # file -> true when it has that layout
+  [ -f "$1" ] && [ "$(wc -c < "$1" 2>/dev/null | tr -d ' ')" = 1029 ] || return 1
+  case "$(od -An -tx1 -j1024 -N4 "$1" 2>/dev/null | tr -d ' \n')" in 00000040|0000001e) return 0 ;; esac
+  return 1
+}
+SIGNLAYOUT="1,029 bytes ending in 00 00 00 40 or 00 00 00 1e and a file number, the layout of the four P2PInfect signature files our decoy captured on 17 December"
 for n in linux windows arm_linux miner winminer; do
   f="/tmp/$n"
   if [ -e "${f}_sign" ]; then
     warn "${f}_sign exists: P2PInfect keeps each build it serves to other members ($n) next to a signature file with this name."
+    p2psign "${f}_sign" && more "Its layout matches: $SIGNLAYOUT."
     more "Paper: $P2P"
   elif [ -f "$f" ]; then
     case "$(magic "$f")" in
@@ -707,6 +717,37 @@ for n in linux windows arm_linux miner winminer; do
       *) look "$f exists. P2PInfect stores its builds in /tmp under this name; this one is not a program, so it is probably harmless." ;;
     esac
   fi
+done
+for d in /tmp /var/tmp /dev/shm; do
+  for f in "$d"/*_sign "$d"/.*_sign; do
+    [ -f "$f" ] || continue
+    case "$f" in /tmp/linux_sign|/tmp/windows_sign|/tmp/arm_linux_sign|/tmp/miner_sign|/tmp/winminer_sign) continue ;; esac
+    p2psign "$f" && { warn "$f has $SIGNLAYOUT."; more "P2PInfect checks each build against such a file before it uses or serves it. Look for the program next to it. Paper: $P2P"; }
+  done
+done
+# 17 December: P2PInfect's download command now also runs echo 123456 > /tmp/.opass.
+if [ -f /tmp/.opass ]; then
+  if [ "$(head -c 64 /tmp/.opass 2>/dev/null | tr -d '\r\n')" = 123456 ]; then
+    warn "/tmp/.opass holds 123456: P2PInfect's download command of 17 December writes exactly this file before it starts the worm."
+    more "Look for the other P2PInfect signs above (files in /tmp, libs.so.1, wgbtx and clbtx). Paper: $P2P"
+  else look "/tmp/.opass exists. P2PInfect's download command of 17 December writes 123456 to a file with this name; this one holds something else."; fi
+fi
+# P2PInfect's Windows miner (17 December) is XMRig set to this wallet and pool.supportxmr.com:443 without TLS. A setting
+# file or script that names the wallet is a sign of the same operator; the pool alone is public and used by many.
+# (written in two parts, so that this script and its report never hold the whole wallet and never match themselves)
+P2PWALLET="4BDcc1fBZ26HAzPpYHKczqe95AKoURDM6Emnw""bPfWBqJHgLEXaZSpQYM8pym2Jt8JJRNT5vjKHAU1B1mmCCJT9vJHaG2QRL"
+: > "$WORK/walletfiles"
+for d in /tmp /var/tmp /dev/shm /etc/cron.d /etc/crontab /var/spool/cron /etc/systemd/system /etc/rc.local /root /home "$HOME"; do
+  if [ -f "$d" ]; then grep -q -F -e "$P2PWALLET" "$d" 2>/dev/null && echo "$d" >> "$WORK/walletfiles"; continue; fi
+  [ -d "$d" ] || continue
+  find "$d/" -xdev -maxdepth 3 -type f -size -2000k 2>/dev/null | head -n 4000 | while IFS= read -r f; do
+    case "$f" in "$WORK"/*|*.html|*.htm|*.md|*.pdf|*.eml|*.csv|*.tsv|*acidripp-scan-report-*) continue ;; esac   # our work files; saved pages and reports that quote it
+    grep -q -F -e "$P2PWALLET" "$f" 2>/dev/null && echo "$f"
+  done >> "$WORK/walletfiles"
+done
+sort -u "$WORK/walletfiles" | while IFS= read -r f; do
+  warn "$f names the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL, XMRig with pool.supportxmr.com:443): the miner our decoy captured on 17 December mines to it."
+  more "Find and stop the miner (it uses every processor core), then look for the other P2PInfect signs above. Paper: $P2P"
 done
 
 # spider (2 to 11 December): on an ASUS router the AiCloud chain writes the installer into /etc/cert.pem.1 and runs it.
@@ -771,6 +812,10 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
     case "$comm $cmd" in
       *.a4m*) echo "W	Process $pid ($comm) has the name of the SOCKS proxy the Docker proxy plant starts (.a4m2 -p <port>). Strangers can route their traffic through this machine.	$exe" >> "$WORK/procfind"; continue ;;
       microsocks*|*/microsocks*) echo "L	Process $pid ($comm) is microsocks, a SOCKS proxy. The Docker proxy plant we recorded starts it without a password; make sure you started it yourself.	$exe" >> "$WORK/procfind"; continue ;;
+    esac
+    case "$cmd" in
+      *"$P2PWALLET"*) echo "W	Process $pid ($comm) carries the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL) in its command line: it mines for the operator whose miner our decoy captured on 17 December.	$exe" >> "$WORK/procfind"; continue ;;
+      *supportxmr.com*) echo "L	Process $pid ($comm) names pool.supportxmr.com in its command line, a public Monero mining pool. P2PInfect's miner mines there; make sure this miner is yours.	$exe" >> "$WORK/procfind"; continue ;;
     esac
     [ -n "$exe" ] || continue
     path="${exe% (deleted)}"
@@ -1165,6 +1210,10 @@ EOF
   done < "$WORK/wpwin"
   N="$(awk '$6 == "\"POST" && $7 ~ /action=upload-plugin/ && $9 ~ /^[23]/' "$WORK/web" | wc -l | tr -d ' ')"
   [ "$N" -gt 0 ] && { look "$N plugin uploads through the WordPress admin page are in the log. On our decoy an attacker signed in with admin/admin and uploaded a plugin with a back door 19 seconds later."; more "Make sure every upload was yours; section 9 looks for that back door."; }
+  # The dvrHelper / jkl bot (the Mirai fork that reads its servers from Ethereum names) asks its download server for its
+  # target list with exactly GET /b2 HTTP/1.0 and no Host line (answered for the first time on 17 December).
+  N="$(awk '$6 == "\"GET" && $7 == "/b2" && $8 == "HTTP/1.0\""' "$WORK/web" | wc -l | tr -d ' ')"
+  [ "$N" -gt 0 ] && { look "$N requests for /b2 over HTTP/1.0 are in the log: exactly what the dvrHelper / jkl bot sends to its download server on port 80 to fetch its target list (a plain list of address blocks to scan)."; more "If this server never served such a list, the requests come from infected devices that take it for that server, or from a scan; the addresses in the log are the devices. Paper: $BASE/en/research/malware-analysis/mirai-fork-ethereum-names/"; }
   # The client that planted the admin-hiding plugin on our decoy names itself WP-Extra/<version>.
   N="$(grep -c -F '"WP-Extra/' "$WORK/web" 2>/dev/null || true)"
   [ "${N:-0}" -gt 0 ] 2>/dev/null && { look "$N requests in the log come from the user agent WP-Extra/, the client that planted the admin-hiding plugin on our decoy on 7 December."; more "Section 9 looks for the plugin; also list your users from the database and revoke application passwords you did not create."; }
@@ -1262,6 +1311,7 @@ histcheck() {  # level pattern text: name the histories (and the sign-in log) th
   more "Found in:$hits"
 }
 histcheck W "exec [0-9]+<>/dev/tcp/[^ ]+.*GET /linux|head -c 3716336 > /tmp/" "P2PInfect's commands were run here: GET /linux over a raw /dev/tcp connection, or the push of its 3,716,336-byte Linux build with head -c. Paper: $P2P"
+histcheck W "echo 123456 > /tmp/\.opass|head -c (1029|3059200|1829888|2545100) > /tmp/" "P2PInfect's commands of 17 December were run here: echo 123456 > /tmp/.opass, or a push with head -c of its signature files (1,029 bytes), its Windows miner (3,059,200 bytes) or its Windows and ARM builds. Paper: $P2P"
 histcheck W "\./\.[0-9]{10,}/sshd" "sshd was started here from a hidden folder named with a long number (./.<number>/sshd), as Panchan started itself on our decoy on 10 December. Paper: $PANCHAN"
 histcheck W "SPIDER_NAME=selfrep" "SPIDER_NAME=selfrep was typed or run here: the spider bot's installer starts the bot as SPIDER_NAME=selfrep /dev/.sp. Paper: $BASE/en/research/malware-analysis/spider-self-spreading-bot-delivery/"
 histcheck L "echo ___DONE_[0-9]+___" "Commands ending in echo ___DONE_<number>___ were run here. The AI agent that named itself ARTEX marked the end of each command's output this way after logging in to our decoy; other tools print such markers too, so this is a possible AI agent, not proof."
