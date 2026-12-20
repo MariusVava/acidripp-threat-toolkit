@@ -34,6 +34,22 @@ env:
   # the CVE, the list's pattern reports it under the same number.
   NEW_CHECKS_151: |
     CVE-2026-142748 (
+  # 1.5.2: P2PInfect's second capture (17 December): /tmp/.opass holding 123456, signature files of 1,029 bytes with the
+  # captured layout (under a build's name and under another name), a setting file naming the miner's wallet, the new
+  # pushes in a shell history; the jkl bot's target-list request GET /b2 HTTP/1.0 in a web log; and a file in /tmp whose
+  # hash is in the list (on macOS /tmp is a link, which the hash check did not enter before).
+  NEW_CHECKS_152: |
+    /tmp/.opass holds 123456
+    Its layout matches: 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e
+    /tmp/cache_sign has 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e
+    /tmp/config.json names the Monero wallet of P2PInfect's miner
+    P2PInfect's commands of 17 December were run here
+    requests for /b2 over HTTP/1.0 are in the log
+    /tmp/zz-standin-152.bin is a file our decoys captured from attackers
+  # Linux only (processes are read from /proc): a process with the wallet in its command line, and one naming the pool.
+  NEW_CHECKS_152_LINUX: |
+    carries the Monero wallet of P2PInfect's miner
+    names pool.supportxmr.com in its command line
 jobs:
   windows:
     runs-on: windows-latest
@@ -51,6 +67,16 @@ jobs:
         from the user agent Spider-UA
         CVE-2022-26134 (Confluence OGNL
         CVE-2023-22515 (Confluence setup page
+      # 1.5.2: P2PInfect's Windows miner and signature files (17 December), and the jkl bot's GET /b2 in an IIS log.
+      NEW_CHECKS_152_WIN: |
+        winminer_sign has 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e
+        config.json names the Monero wallet of P2PInfect's miner
+        carries the Monero wallet of P2PInfect's miner
+        names pool.supportxmr.com in its command line
+        is named winminer.exe, the name P2PInfect gives its Windows miner
+        is a program named winminer, the name P2PInfect gives its Windows miner
+        recently looked up pool.supportxmr.com
+        requests for /b2 are in the log
     steps:
       - uses: actions/checkout@v4
       - name: Lists
@@ -170,6 +196,15 @@ jobs:
           [IO.File]::AppendAllText($log, ('2026-12-16 00:54:07 10.0.0.1 GET ' + $dec + ' \..\..\..\..\..\..\..\..\..\..\..\..\..\..?x 80 - 192.0.2.81 Mozilla/5.0 - 200 0 0 5' + "`r`n"), $u8)
           [IO.File]::AppendAllText($log, ('2026-12-16 00:54:08 10.0.0.1 GET /(X(1)S(lit3py55t21z5v55vlm25s55))/default.aspx - 443 - 192.0.2.82 Mozilla/5.0 - 200 0 0 5' + "`r`n"), $u8)
           New-NetFirewallRule -DisplayName "Microsoft Sync" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 60105 -Program "C:\Users\Public\stand-in.exe" | Out-Null
+          # 1.5.2: a signature file with the captured layout (random bytes, then 00 00 00 1e 04), a miner setting file naming
+          # the wallet, a copy of PING.EXE named winminer.exe (started in the check step), a hosts line for the pool
+          # (documentation address; Windows shows hosts names as recent lookups) and the jkl bot's request in the IIS log.
+          $b = New-Object byte[] 1029; (New-Object Random 7).NextBytes($b); $b[1024] = 0; $b[1025] = 0; $b[1026] = 0; $b[1027] = 0x1e; $b[1028] = 4
+          [IO.File]::WriteAllBytes((Join-Path $env:TEMP "winminer_sign"), $b)
+          Set-Content (Join-Path $env:TEMP "config.json") '{"pools":[{"url":"pool.supportxmr.com:443","user":"4BDcc1fBZ26HAzPpYHKczqe95AKoURDM6EmnwbPfWBqJHgLEXaZSpQYM8pym2Jt8JJRNT5vjKHAU1B1mmCCJT9vJHaG2QRL","tls":false}]}'
+          Copy-Item (Join-Path $env:windir "System32\PING.EXE") (Join-Path $env:TEMP "winminer.exe")
+          Add-Content C:\Windows\System32\drivers\etc\hosts "203.0.113.98 pool.supportxmr.com"
+          Add-Content C:\inetpub\logs\LogFiles\W3SVC1\u_ex261201.log "2026-12-17 23:10:41 10.0.0.1 GET /b2 - 80 - 192.0.2.90 - - 200 0 0 5"
           $h = Join-Path $env:APPDATA "Microsoft\Windows\PowerShell\PSReadLine"
           New-Item -ItemType Directory -Force $h | Out-Null
           Add-Content (Join-Path $h "ConsoleHost_history.txt") "id; echo ___DONE_146227___"
@@ -256,6 +291,26 @@ jobs:
             if (-not ($out -match "CVE-2026-142748 \(.*: 2 (requests|attempts) in the log")) { Write-Host "${ps}: not exactly the two NemesIIS lines counted"; exit 1 }
           }
           exit 0
+      - name: 1.5.2 checks fire, Windows PowerShell 5.1 and PowerShell 7
+        shell: powershell
+        run: |
+          # Harmless stand-in processes: PowerShell sleeping with the wallet or the pool in its command line, and the PING.EXE
+          # copy named winminer.exe pinging this machine.
+          $w = "4BDcc1fBZ26HAzPpYHKczqe95AKoURDM6EmnwbPfWBqJHgLEXaZSpQYM8pym2Jt8JJRNT5vjKHAU1B1mmCCJT9vJHaG2QRL"
+          $p1 = Start-Process powershell -ArgumentList "-NoProfile", "-Command", "Start-Sleep 300 # --url pool.supportxmr.com:443 --user $w" -PassThru -WindowStyle Hidden
+          $p2 = Start-Process powershell -ArgumentList "-NoProfile", "-Command", "Start-Sleep 300 # -o pool.supportxmr.com:443" -PassThru -WindowStyle Hidden
+          $p3 = Start-Process (Join-Path $env:TEMP "winminer.exe") -ArgumentList "-n", "300", "127.0.0.1" -PassThru -WindowStyle Hidden
+          ipconfig /flushdns | Out-Null; ipconfig /displaydns | Out-Null
+          Start-Sleep 3
+          $fail = 0
+          foreach ($ps in @("powershell", "pwsh")) {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
+            $out | Where-Object { $_ -match "P2PInfect|supportxmr|/b2" }
+            $miss = @($env:NEW_CHECKS_152_WIN -split "`n" | Where-Object { $_ } | Where-Object { -not ($out -match [Regex]::Escape($_)) })
+            if ($miss.Count) { Write-Host "Missing in ${ps}: $($miss -join ' | ')"; $fail = 1 }
+          }
+          Stop-Process -Id $p1.Id, $p2.Id, $p3.Id -Force -ErrorAction SilentlyContinue
+          exit $fail
       - name: Online, the way a visitor runs it
         shell: powershell
         run: |
@@ -319,7 +374,7 @@ jobs:
       - name: Clean machine, no 1.4.0 finding
         run: |
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
-          printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" | while IFS= read -r n; do
+          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" | while IFS= read -r n; do
             [ -n "$n" ] || continue
             [ "$n" = "WARN  Process" ] && continue   # too general for a clean-machine check; the planted run needs it
             printf '%s' "$out" | grep -q -F -- "$n" && { echo "Found on a clean machine: $n"; exit 1; }
@@ -503,5 +558,35 @@ jobs:
             printf '%s' "$out" | grep -q -F -- "$n" || { echo "Missing: $n"; exit 1; }
           done
           printf '%s\n' "$out" | grep -q -E 'CVE-2026-142748 \(.*: 2 (requests|attempts) in the log' || { echo "Not exactly the two NemesIIS lines counted"; exit 1; }
+      - name: 1.5.2 checks fire
+        run: |
+          # Harmless stand-ins for P2PInfect's second capture and the jkl bot's target-list request: text and random bytes
+          # only, documentation addresses, and on Linux two shells sleeping with the wallet or the pool in their arguments.
+          w="4BDcc1fBZ26HAzPpYHKczqe95AKoURDM6EmnwbPfWBqJHgLEXaZSpQYM8pym2Jt8JJRNT5vjKHAU1B1mmCCJT9vJHaG2QRL"
+          printf '123456\n' > /tmp/.opass
+          { head -c 1024 /dev/urandom; printf '\000\000\000\036\004'; } > /tmp/winminer_sign
+          { head -c 1024 /dev/urandom; printf '\000\000\000\100\001'; } > /tmp/cache_sign
+          printf '{"pools":[{"url":"pool.supportxmr.com:443","user":"%s","tls":false}]}\n' "$w" > /tmp/config.json
+          printf '%s\n' "echo 123456 > /tmp/.opass" "head -c 3059200 > /tmp/winminer" >> "$HOME/.bash_history"
+          sudo mkdir -p /var/log/nginx
+          echo '192.0.2.90 - - [17/Dec/2026:23:10:41 +0000] "GET /b2 HTTP/1.0" 200 2131 "-" "-"' | sudo tee -a /var/log/nginx/access.log >/dev/null
+          # a file in /tmp whose SHA-256 a copy of the list carries, as a new capture would
+          printf 'stand-in for the hash check, not malware\n' > /tmp/zz-standin-152.bin
+          mkdir -p off152 && cp off/* off152/
+          if command -v sha256sum >/dev/null; then h="$(sha256sum /tmp/zz-standin-152.bin | cut -d' ' -f1)"; else h="$(shasum -a 256 /tmp/zz-standin-152.bin | cut -d' ' -f1)"; fi
+          printf 'sha256\t%s\tstand-in\n' "$h" >> off152/indicators.tsv
+          need="$NEW_CHECKS_152"
+          if [ "$(uname)" = Linux ]; then
+            bash -c 'sleep 300; :' x --url pool.supportxmr.com:443 --user "$w" &
+            bash -c 'sleep 300; :' x -o pool.supportxmr.com:443 &
+            need="$(printf '%s\n%s' "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX")"
+          fi
+          sleep 1
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off152 --no-report)"
+          printf '%s\n' "$out" | grep -E 'opass|_sign|wallet|supportxmr|/b2|17 December|zz-standin' || true
+          printf '%s\n' "$need" | while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            printf '%s' "$out" | grep -q -F -- "$n" || { echo "Missing: $n"; exit 1; }
+          done
       - name: Report file written
         run: ls -l acidripp-scan-report-*.txt
