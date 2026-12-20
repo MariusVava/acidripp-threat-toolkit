@@ -72,6 +72,14 @@ env:
     Redis was made to write this key file
     has a setting P2PInfect's Redis spreader sets
     makes this Redis a replica of 192.0.2.7:8443
+  # 1.5.5: P2PInfect read further (20 December). The builds it holds, in files named linux and linux_sign next to it (the
+  # 1.4.0 stand-ins), are read and then deleted by the worm; the scanner now says so.
+  NEW_CHECKS_155: |
+    The worm deletes them after reading them
+  # Linux only: the abstract UNIX socket @hello_botnet, the Linux build's single-instance lock (macOS has no /proc).
+  NEW_CHECKS_155_LINUX: |
+    The abstract UNIX socket @hello_botnet exists
+    Held by process
 jobs:
   windows:
     runs-on: windows-latest
@@ -117,6 +125,19 @@ jobs:
         Microsoft Defender does not scan
         holds fuckxmruser and www.baidu.com:3333
         has fuckxmruser in its command line
+      # 1.5.5: P2PInfect read further (20 December): the monitor's size and why no hash matches it, the start-up value's
+      # data decoded as text, the task's repetition and program folder, a program renamed to .exe.bak, the 10-character
+      # program names next to .cache.db, and a build file next to its _sign file.
+      NEW_CHECKS_155_WIN: |
+        That is exactly the size of P2PInfect's monitor (170,496 bytes)
+        Each copy the worm writes has its own hash
+        High confidence: its data is powershell -EncodedCommand, and decoded here without running it, it is P2PInfect's downloader
+        It asks 192.0.2.40 on port 6380 for the worm.
+        This one matches the monitor's task: it repeats every 1 minute, its program is outside the Windows folder
+        program files renamed to .exe.bak, for example
+        names of 10 letters or digits: qwertyuiop.exe
+        windows_sign sits next to a file named windows
+        The worm deletes such files after reading them
     steps:
       - uses: actions/checkout@v4
       - name: Lists
@@ -401,6 +422,34 @@ jobs:
           Stop-Process -Id $p1.Id, $p2.Id -Force -ErrorAction SilentlyContinue
           Remove-MpPreference -ExclusionPath $env:TEMP
           exit $fail
+      - name: 1.5.5 checks fire, Windows PowerShell 5.1 and PowerShell 7
+        shell: powershell
+        run: |
+          # Harmless stand-ins, on top of the 1.5.4 ones (still in place): a 170,496-byte file named svchost.exe in the public
+          # folder (MZ and zeros, never started), a RunOnce value MicrosoftSync whose data is powershell -EncodedCommand of a
+          # one-line comment holding the downloader's marks (a comment does nothing if it ever runs; removed afterwards), the
+          # task "Microsoft Sync" again with a trigger repeating every minute from a start 20 years away and a program that
+          # does not exist, a text file named rival.exe.bak, and text files named windows and windows_sign side by side.
+          $b = New-Object byte[] 170496; $b[0] = 0x4D; $b[1] = 0x5A
+          [IO.File]::WriteAllBytes((Join-Path $env:PUBLIC "svchost.exe"), $b)
+          $txt = '# stand-in, never run: Add-MpPreference -ExclusionPath $env:TEMP; $tcpClient.Connect("192.0.2.40", 6380); $req = "GET /windows"'
+          $ro = "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce"; if (-not (Test-Path $ro)) { New-Item -Path $ro -Force | Out-Null }
+          New-ItemProperty -Path $ro -Name MicrosoftSync -Value ("powershell -EncodedCommand " + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($txt))) -Force | Out-Null
+          $tr = New-ScheduledTaskTrigger -Once -At (Get-Date).AddYears(20) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 1)
+          Register-ScheduledTask -TaskName "Microsoft Sync" -Action (New-ScheduledTaskAction -Execute "C:\Users\Public\stand-in.exe" -Argument ("A" * 300)) -Trigger $tr -Force | Out-Null
+          New-Item -ItemType Directory -Force (Join-Path $env:ProgramData "standin-rival"), (Join-Path $env:TEMP "p2pimport") | Out-Null
+          Set-Content (Join-Path $env:ProgramData "standin-rival\rival.exe.bak") "stand-in text, not a program"
+          Set-Content (Join-Path $env:TEMP "p2pimport\windows") "stand-in text, not a program"
+          Set-Content (Join-Path $env:TEMP "p2pimport\windows_sign") "stand-in text"
+          $fail = 0
+          foreach ($ps in @("powershell", "pwsh")) {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
+            $out | Where-Object { $_ -match "P2PInfect|MicrosoftSync|Microsoft Sync|svchost|\.exe\.bak|_sign|10 letters" }
+            $miss = @($env:NEW_CHECKS_155_WIN -split "`n" | Where-Object { $_ } | Where-Object { -not ($out -match [Regex]::Escape($_)) })
+            if ($miss.Count) { Write-Host "Missing in ${ps}: $($miss -join ' | ')"; $fail = 1 }
+          }
+          Remove-ItemProperty -Path $ro -Name MicrosoftSync -ErrorAction SilentlyContinue
+          exit $fail
       - name: Online, the way a visitor runs it
         shell: powershell
         run: |
@@ -464,7 +513,7 @@ jobs:
       - name: Clean machine, no 1.4.0 finding
         run: |
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
-          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" "$NEW_CHECKS_153" "$NEW_CHECKS_154" | while IFS= read -r n; do
+          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" "$NEW_CHECKS_153" "$NEW_CHECKS_154" "$NEW_CHECKS_155" "$NEW_CHECKS_155_LINUX" | while IFS= read -r n; do
             [ -n "$n" ] || continue
             [ "$n" = "WARN  Process" ] && continue   # too general for a clean-machine check; the planted run needs it
             printf '%s' "$out" | grep -q -F -- "$n" && { echo "Found on a clean machine: $n"; exit 1; }
@@ -718,6 +767,26 @@ jobs:
           check() { printf '%s\n' "$NEW_CHECKS_154" | while IFS= read -r n; do [ -n "$n" ] || continue; printf '%s' "$1" | grep -q -F -- "$n" || { echo "Missing ($2): $n"; exit 1; }; done; }
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
           printf '%s\n' "$out" | grep -E 'opass|REDIS|redis\.conf' || true
+          check "$out" sh
+          if [ "$(uname)" = Linux ]; then
+            out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off --no-report)"
+            check "$out" busybox
+          fi
+      - name: 1.5.5 checks fire
+        run: |
+          # Harmless stand-ins: the /tmp/linux and /tmp/linux_sign text files planted above, and on Linux a Python process
+          # that binds the abstract UNIX socket @hello_botnet (bound only, as P2PInfect's Linux build does; it neither
+          # listens nor answers).
+          need="$NEW_CHECKS_155"
+          if [ "$(uname)" = Linux ]; then
+            python3 -c 'import socket, time
+          s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.bind("\0hello_botnet"); time.sleep(300)' &
+            need="$(printf '%s\n%s' "$NEW_CHECKS_155" "$NEW_CHECKS_155_LINUX")"
+            sleep 2
+          fi
+          check() { printf '%s\n' "$need" | while IFS= read -r n; do [ -n "$n" ] || continue; printf '%s' "$1" | grep -q -F -- "$n" || { echo "Missing ($2): $n"; exit 1; }; done; }
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
+          printf '%s\n' "$out" | grep -E -A 3 'hello_botnet|_sign exists' || true
           check "$out" sh
           if [ "$(uname)" = Linux ]; then
             out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off --no-report)"
