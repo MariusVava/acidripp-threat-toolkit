@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.5.6"
+VERSION="1.6.0"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -346,9 +346,16 @@ f5bb5c17ce9d228c3b30619fcdb14aa42a3c31b91b5010e4b66df1e9cd1a483f	mipsel
 20c703ad7985643f7d2614375f422a033aa5d0998fe4f1a3689ebd2c3d3087ef	m68k
 60b2109a67ea40d9b64d524d2f19491ada41dddabc3e2c2ca697f07996626a8b	arc
 EOF
+# 1.6.0: P2PInfect's ARM build, captured whole on 20 December (the copy of 13 December had arrived cut short).
+cat > "$WORK/p2parm" <<'EOF'
+37b0ca119174346e118de33441a48be80c6989cf588874fee3f29515a4659967	P2PInfect's ARM build (arm_linux, 2,545,100 bytes), as our decoy captured it whole on 20 December
+5b1941a9abb5be6ef6ad4463fd1e5b283410e760818f40243087dae88f8c63e6	P2PInfect's ARM build after unpacking (5,764,240 bytes); the worm itself never writes this form to disk, so somebody unpacked it here
+8570a01c3b86525537653d0c410b1a529c3eb90e8c3cdc388187a52205db9d0f	the watchdog inside P2PInfect's ARM build, exactly as the build carries it
+EOF
+p2parm() { awk -F '\t' -v h="$1" '$1 == h {print $2; exit}' "$WORK/p2parm"; }   # hash -> what it is, or nothing
 if [ -z "$HASHER" ]; then skip "Neither sha256sum, shasum nor openssl is installed, so files could not be compared."
 else
-  { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty"; } > "$WORK/hashlist"
+  { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty" "$WORK/p2parm"; } > "$WORK/hashlist"
   : > "$WORK/files"
   for d in /tmp /var/tmp /dev/shm /mnt /run/user /data/local/tmp; do
     # "$d/": on macOS /tmp is a link to /private/tmp, and find does not enter a link named on its command line
@@ -363,7 +370,11 @@ else
   while IFS= read -r f; do $HASHER "$f" 2>/dev/null | sed 's/ \*/  /' >> "$WORK/hashed"; done < "$WORK/files.u"
   if grep -F -f "$WORK/hashlist" "$WORK/hashed" > "$WORK/hashhits" 2>/dev/null && [ -s "$WORK/hashhits" ]; then
     while read -r h f; do
-      if awk -F '\t' -v h="$h" '$2 == h {f = 1} END {exit !f}' "$WORK/hashes"; then
+      arm="$(p2parm "$h")"
+      if [ -n "$arm" ]; then
+        warn "$f is $arm (SHA-256 $h)."
+        more "On ARM the worm brings no hiding library, so a clean /etc/ld.so.preload says nothing there. Section 8 looks for its other signs. Paper: $BASE/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+      elif awk -F '\t' -v h="$h" '$2 == h {f = 1} END {exit !f}' "$WORK/hashes"; then
         warn "$f is a file our decoys captured from attackers (SHA-256 $h)."
       else
         warn "$f is the $(awk -F '\t' -v h="$h" '$1 == h {print $2}' "$WORK/thirdparty") build of the spider bot (SHA-256 $h), as reported by the HoneypotFind project (github.com/ryzetv7505/HoneypotFind). We did not capture this file ourselves."
@@ -372,6 +383,7 @@ else
     done < "$WORK/hashhits"
   else
     ok "$(count "$WORK/hashed") files compared with $(count "$WORK/hashes") captured malware files and $(count "$WORK/thirdparty") reported by another researcher: no match."
+    more "P2PInfect writes its port and a new password into each watchdog it drops (our reading for the ARM build), so no hash list can rule that program out."
   fi
   more "Checked: /tmp, /var/tmp, /dev/shm, /mnt and similar folders, three levels deep, files under 20 MB that this account can read, and the spider bot's hidden file names."
 fi
@@ -698,11 +710,18 @@ for f in /root/.bashrc /home/*/.bashrc /Users/*/.bashrc "$HOME/.bashrc"; do [ -r
   else look "$f sets LD_PRELOAD, which loads a library into every program that user starts. Malware hides this way (P2PInfect does it through .bashrc); make sure it is yours."; fi
 done
 # The four _sign files pushed on 17 December are 1,029 bytes: 1,024 bytes (our reading: a signature), a 4-byte number
-# (00 00 00 40 for the worm's builds, 00 00 00 1e for the miners) and the file's number (01 to 04).
+# (00 00 00 40 for the worm's builds, 00 00 00 1e for the miners) and the file's number: 1 linux, 2 windows, 3 miner,
+# 4 winminer and (read in the ARM build of 20 December) 5 arm_linux. No arm_linux_sign was captured.
 p2psign() {  # file -> true when it has that layout
   [ -f "$1" ] && [ "$(wc -c < "$1" 2>/dev/null | tr -d ' ')" = 1029 ] || return 1
   case "$(od -An -tx1 -j1024 -N4 "$1" 2>/dev/null | tr -d ' \n')" in 00000040|0000001e) return 0 ;; esac
   return 1
+}
+p2psignnum() {  # file -> which build its number stands for, as a sentence; nothing for a number we have not seen
+  case "$(od -An -tu1 -j1028 -N1 "$1" 2>/dev/null | tr -d ' \n')" in
+    1) echo " Its file number is 1: linux." ;; 2) echo " Its file number is 2: windows." ;; 3) echo " Its file number is 3: miner." ;;
+    4) echo " Its file number is 4: winminer." ;; 5) echo " Its file number is 5: arm_linux, the ARM build." ;;
+  esac
 }
 # 1.5.5: the worm reads these files from its own folder, checks them and deletes them (read in its Windows build on 20
 # December; our reading: the Linux build, which the SSH spreader copies next to them in /tmp, does the same).
@@ -712,7 +731,7 @@ for n in linux windows arm_linux miner winminer; do
   f="/tmp/$n"
   if [ -e "${f}_sign" ]; then
     warn "${f}_sign exists: P2PInfect keeps each build it serves to other members ($n) next to a signature file with this name."
-    p2psign "${f}_sign" && more "Its layout matches: $SIGNLAYOUT."
+    p2psign "${f}_sign" && more "Its layout matches: $SIGNLAYOUT.$(p2psignnum "${f}_sign")"
     more "$P2PSHORT"
     more "Paper: $P2P"
   elif [ -f "$f" ]; then
@@ -726,7 +745,7 @@ for d in /tmp /var/tmp /dev/shm; do
   for f in "$d"/*_sign "$d"/.*_sign; do
     [ -f "$f" ] || continue
     case "$f" in /tmp/linux_sign|/tmp/windows_sign|/tmp/arm_linux_sign|/tmp/miner_sign|/tmp/winminer_sign) continue ;; esac
-    p2psign "$f" && { warn "$f has $SIGNLAYOUT."; more "P2PInfect checks each build against such a file before it uses or serves it. Look for the program next to it. Paper: $P2P"; }
+    p2psign "$f" && { warn "$f has $SIGNLAYOUT.$(p2psignnum "$f")"; more "P2PInfect checks each build against such a file before it uses or serves it. Look for the program next to it. Paper: $P2P"; }
   done
 done
 # 17 December: P2PInfect's download command now also runs echo 123456 > /tmp/.opass. The SSH spreader decoded from its
@@ -760,7 +779,7 @@ if [ -n "$HB" ]; then
   if [ -n "$pids" ]; then
     for pid in $pids; do more "Held by process $pid ($(readlink "/proc/$pid/exe" 2>/dev/null || echo 'program not readable'))."; done
   else more "Run the scan with sudo to see which process holds it (or: sudo ss -xap | grep hello_botnet)."; fi
-  more "Keep a copy of that program, stop it, then look for the other P2PInfect signs above. Paper: $P2P"
+  more "Keep a copy of that program, stop it, then look for the other P2PInfect signs above. On ARM the worm brings no hiding library, so do not expect libs.so.1 or an entry in /etc/ld.so.preload there. Paper: $P2P"
 fi
 # P2PInfect's Windows miner (captured 17 December) is XMRig 6.19.2 rebuilt by its operator. It holds two configurations.
 # The visible one (pool.supportxmr.com:443, wallet P2PWALLET) is never read. 1.5.6: the one it loads is hidden in the file
@@ -917,6 +936,13 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
         printf '%s' "$cmd" | awk '{ for (i = 2; i <= NF; i++) if (length($i) >= 400 && $i ~ /^[A-Za-z0-9+\/=]+$/) f = 1 } END { exit !f }' && \
           why=" It was started with one long coded argument, the way P2PInfect starts itself with its list of other infected servers."
         [ "$path" = /tmp/bash ] && why=" P2PInfect starts its watchdog as /tmp/bash and then deletes the file."
+        [ "$exe" = "/tmp/bash (deleted)" ] && why=" It runs from /tmp/bash and that file is already deleted: exactly how P2PInfect runs its watchdog, on x86-64 and on ARM."
+        # 1.6.0: a program whose file is gone can still be read through /proc/<pid>/exe (other users' need root).
+        if [ -n "$HASHER" ]; then
+          h="$($HASHER "$p/exe" 2>/dev/null | awk '{print $1}')"; arm=""; [ -n "$h" ] && arm="$(p2parm "$h")"
+          if [ -n "$arm" ]; then why="$why The running program is $arm (SHA-256 $h)."
+          elif [ -n "$h" ] && awk -F '\t' -v h="$h" '$2 == h {f = 1} END {exit !f}' "$WORK/hashes"; then why="$why The running program is a file our decoys captured from attackers (SHA-256 $h)."; fi
+        fi
         [ "$path" = /dev/.sp ] && why=" /dev/.sp is where the spider bot's installer saves it."
         echo "W	Process $pid ($comm) runs a program from $path, a folder malware writes to. The families we caught all run from such folders.$why	$exe" >> "$WORK/procfind"; continue ;;
       /memfd:*)
@@ -1067,6 +1093,13 @@ if [ $ROOT = 1 ]; then
   if printf '%s\n' "$RULES" | grep -q -E -- '-s [0-9.]+(/32)? .*--dport 6379 .*-j ACCEPT' && printf '%s\n' "$RULES" | grep -q -E -- '--dport 6379 .*-j DROP'; then
     look "The firewall accepts Redis (port 6379) from a few single addresses and drops it for everyone else. P2PInfect's firewall script writes exactly such rules, after flushing yours; an administrator may have written them too."
     more "If you did not, look for /usr/bin/wgbtx and /usr/bin/clbtx and an unknown high port accepted in the same rules. Paper: $P2P"
+  # 1.6.0: with no Redis client connected at that moment the script writes no single address: it drops 6379 for everyone
+  # and accepts its own port in the very next rule, with every chain left open (iptables -P INPUT ACCEPT).
+  elif printf '%s\n' "$RULES" | grep -q -x -e '-P INPUT ACCEPT' && printf '%s\n' "$RULES" | awk '
+      /^-A INPUT / { if (prev && $0 ~ /^-A INPUT -p tcp (-m tcp )?--dport [0-9]+ -j ACCEPT$/) { n = $0; sub(/.*--dport /, "", n); if (n + 0 >= 1024) f = 1 }
+        prev = ($0 ~ /^-A INPUT -p tcp (-m tcp )?--dport 6379 -j DROP$/) } END { exit !f }'; then
+    look "The firewall closes Redis (port 6379) to everyone and opens one high port in the very next rule, with everything else left open. P2PInfect's firewall script ends with exactly these two rules, on x86-64 and on ARM; an administrator may have written them too."
+    more "If you did not, find the program that listens on that port (ss -ltnp) and look for /usr/bin/wgbtx and /usr/bin/clbtx. Paper: $P2P"
   fi
 fi
 if have getprop; then   # Android
@@ -1248,6 +1281,7 @@ for f in /var/log/syslog /var/log/syslog.1 /var/log/messages /var/log/messages.1
 done
 if [ "$N" = 0 ] && [ ! -r /var/log/syslog ] && [ ! -r /var/log/messages ] && have journalctl; then N="$(journalctl --since "-14 days" --no-pager 2>/dev/null | grep -c -E "$EZO" || true)"; fi
 [ "${N:-0}" -gt 0 ] 2>/dev/null && { warn "$N system log lines carry the tags of ezo, the Perl IRC back door ([kworker/..S], [IRCIN], 'Bot background pornit')."; more "Read them before cleaning up: they list every command its operators ran on this machine. Then treat the machine as broken into."; }
+HARV="$BASE/en/research/malware-analysis/cloud-secret-harvester/"   # used by the web, database and Redis checks below
 # Web requests: the exploit and probe paths our decoys recorded that the server's exploit list does not carry.
 # NemesIIS (CVE-2026-142748, 16 Dec): nginx and Apache write bytes over 127 as \xHH, so U+2028 and curly quotes
 # are matched percent-encoded or escaped; the WinSxS aspnet_webadmin path alone also counts.
@@ -1281,10 +1315,35 @@ CVE-2022-22947	Spring Cloud Gateway	/actuator/gateway/routes
 Docker-API	Docker Engine API	/v1\.[0-9]+/containers/[^ ]*/(exec|archive|start)
 traversal	path traversal to system files	(\.\./|\.\.%2[Ff]|%2[Ee]%2[Ee]%2[Ff])[^ ]*(etc/passwd|win\.ini)
 web-shells	web shells left by other intruders	/(alfa|0x|7|chosen|bless241|this_is_a_new_hello_world)\.php
+CVE-2026-63030	WordPress 6.9.0 to 6.9.4 and 7.0.0 to 7.0.1, REST batch route	"POST [^ ]*(/wp-json/|rest_route=(/|%2F))batch(/|%2F)v1[/?& ].*" [0-9]+ [^ ]+ "-"	-	look
+CVE-2026-49772	The Events Calendar 6.15.12 to 6.16.2, SQL injection in the sort order	tec(/|%2F)v1(/|%2F)events(/|%2F)?[?&][^ ]*order(by)?=[^& ]*(\(|%28)
+CVE-2026-49772	The Events Calendar 6.15.12 to 6.16.2, version check	/wp-content/plugins/the-events-calendar/readme\.txt	-	check
+CVE-2026-8206	Kirki 6.0.0 to 6.0.6, version check	/wp-content/plugins/kirki/readme\.txt	-	check
+CVE-2020-24186	wpDiscuz 7.0 to 7.0.4, file upload	admin-ajax\.php\?([^ ]*&)?action=wmuUploadFiles([& ]|$)
+CVE-2020-10196	Popup Builder before 3.64.1, script planted in a popup	admin-ajax\.php\?([^ ]*&)?action=sgpb_autosave([& ]|$)
+CVE-2023-5360	Royal Elementor Addons before 1.3.79, file upload	admin-ajax\.php\?([^ ]*&)?action=wpr_addons_upload_file([& ]|$)|/wp-content/uploads/wpr-addons/[^ ?]*\.php([/? ]|$)
+CVE-2021-24284	Kaswara up to 3.0.1, file upload	admin-ajax\.php\?([^ ]*&)?action=uploadFontIcon([& ]|$)|/wp-content/uploads/kaswara/[^ ?]*\.php([/? ]|$)
+CVE-2026-14229	Ele Custom Skin (ECS) before 4.3.8, drafts and private pages	admin-ajax\.php\?([^ ]*&)?action=ecsload([& ]|$)	-	look
+SAP-web-shell	a web shell left on SAP NetWeaver, as after CVE-2025-31324	/irj/[^/? ]+\.jsp\?([^ ]*&)?(c|cmd)=
 EOF
+  # 1.6.0: what to say about the shapes added after 20 December. A web log holds the address of a request, not its body.
+  famnote() {
+    P="$BASE/en/vulnerabilities/"
+    case "$1" in
+      CVE-2026-63030) echo "The log does not show what was in the request, and WordPress answers such a request the same way when it is up to date, so this is worth a look, not proof. The block editor uses the same address but names your admin page as the referring page; those requests are left out. Update WordPress to 6.9.5, 7.0.2 or later. Our page: ${P}cve-2026-63030/" ;;
+      CVE-2026-49772) echo "The request form is the one of the public exploit; on our website a visitor asked only for the plugin's version file (20 December). Update The Events Calendar to 6.16.3 or later. Our page: ${P}cve-2026-49772/" ;;
+      CVE-2026-8206) echo "Two addresses asked our website for this file on 20 December. Update Kirki to 6.0.7 or later. Our page: ${P}cve-2026-8206/" ;;
+      CVE-2020-24186) echo "A visitor of our website called this upload action on 20 December. An upload usually names the action inside the request, which a log does not show. Update wpDiscuz to 7.0.5 or later and look for PHP files in wp-content/uploads. Our page: ${P}cve-2020-24186/" ;;
+      CVE-2020-10196) echo "A visitor of our website called this action on 20 December. Update Popup Builder and read the scripts in your popups. Our page: ${P}cve-2020-10196/" ;;
+      CVE-2023-5360) echo "A visitor of our website looked for a PHP file of its own in this plugin's upload folder on 20 December; the action's name is from the public exploit. No PHP file belongs in that folder. Our page: ${P}cve-2023-5360/" ;;
+      CVE-2021-24284) echo "A visitor of our website looked for a PHP file of its own in this plugin's upload folder on 20 December; the action's name is from the public exploit. Remove the plugin and every PHP file in that folder. Our page: ${P}cve-2021-24284/" ;;
+      CVE-2026-14229) echo "A visitor of our website called this action on 20 December. That it is the one the CVE means is our reading, and the plugin itself can use it, so this is worth a look, not proof. Update to 4.3.8 or later. Our page: ${P}cve-2026-14229/" ;;
+      SAP-web-shell) echo "One request asked such a page to repeat a word, which tests whether a shell is there (20 December). If this machine is an SAP server and one was answered with success, treat it as broken into. Our page: ${P}cve-2025-31324/" ;;
+    esac
+  }
   awk -F '\t' '{print $2}' "$WORK/exploits" | sort -u > "$WORK/srvcves"
   while IFS="$TAB" read -r id what pattern not mode; do
-    grep -q -x -F -e "$id" "$WORK/srvcves" && continue   # the server's list already covers it (section 7)
+    [ "${mode:-}" = check ] || ! grep -q -x -F -e "$id" "$WORK/srvcves" || continue   # the server's list already covers it (section 7)
     grep -i -E -e "$pattern" "$WORK/web" 2>/dev/null > "$WORK/famhit"   # case-insensitive like section 7 and the Windows scanner
     if [ -n "${not:-}" ] && [ "$not" != "-" ]; then grep -v -i -E -e "$not" "$WORK/famhit" > "$WORK/famkeep"; mv "$WORK/famkeep" "$WORK/famhit"; fi
     total="$(count "$WORK/famhit")"
@@ -1296,10 +1355,22 @@ EOF
       more "If this machine runs Confluence 8.0.0 to 8.5.1, look for unexpected members of confluence-administrators, new user accounts and unknown plugins, and update. If it does not, the answer is your site's normal page and this is a false alarm. Our page: $BASE/en/vulnerabilities/cve-2023-22515/"
       continue
     fi
+    note="$(famnote "$id")"
+    if [ "${mode:-}" = check ]; then
+      [ "$good" -gt 0 ] || continue   # the plugin is not here: nothing to do
+      look "$id ($what): $good of $total requests for the plugin's version file in the log were answered with success. Scanners read it to pick sites to attack; on its own it is only a check."
+      more "$note"; continue
+    fi
+    if [ "${mode:-}" = look ]; then
+      look "$id ($what): $total requests in the log, $good answered with success."
+      more "$note"; continue
+    fi
     if [ "$good" -gt 0 ]; then
       warn "$id ($what): $total requests in the log, $good answered with success."
       more "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm."
+    elif [ -n "$note" ]; then look "$id ($what): $total requests in the log, none answered with success."
     else look "$id ($what): $total requests in the log, none answered with success. Our decoys recorded the same requests."; fi
+    [ -z "$note" ] || more "$note"
     [ "$id" = "CVE-2022-26134" ] && more "Our page: $BASE/en/vulnerabilities/cve-2022-26134/"
     [ "$id" = "CVE-2026-2589" ] && more "A success means the file was served: replace every AI, map and Turnstile key it held (section 9 reads the file if this machine has it) and update Greenshift to 12.8.4 or later. Our page: $BASE/en/vulnerabilities/cve-2026-2589/"
     if [ "$id" = "CVE-2026-142748" ]; then
@@ -1317,6 +1388,41 @@ EOF
       more "The code asks the server to write NEMESIIS-RCE: and its machine name into the answer and to set a header X-NemesIIS. On an IIS server a success means it may have run: install the December 2026 .NET Framework update, look for w3wp.exe starting cmd.exe and treat the server as broken into. On any other server the answer is its normal page. Our page: $BASE/en/vulnerabilities/cve-2026-142748/"
     else look "$msg; none answered with success."; more "The kit tries one .NET build folder after another (x86, then amd64). Our page: $BASE/en/vulnerabilities/cve-2026-142748/"; fi
   fi
+  # 1.6.0: the cloud secret harvester (19 to 22 December): it reads .env and .git files and signs in with the secrets
+  # hours later, from other addresses. Its names; "Kestrel/1.0" counts only after a Chrome string, as it sends it (a web
+  # server and at least one company's crawler are called Kestrel too).
+  awk -F '"' '{ n = "" } $6 ~ /compatible; PostureV3\/1\.0/ { n = "PostureV3/1.0" } $6 ~ /ArchiveResearch\/1\.0/ { n = "ArchiveResearch/1.0" }
+    $6 ~ /Chrome\/[0-9.]+ Safari\/[0-9.]+ Kestrel\/1\.0$/ { n = "Kestrel/1.0" }
+    n != "" { split($1, a, " "); split($3, b, " "); c[n]++; if (!((n, a[1]) in s)) { s[n, a[1]] = 1; d[n]++ } if (b[1] ~ /^2/) g[n]++ }
+    END { for (k in c) print k "\t" c[k] "\t" d[k] "\t" g[k] + 0 }' "$WORK/web" | sort > "$WORK/hvnames"
+  while IFS="$TAB" read -r name n na good; do
+    look "$n requests in the log carry the name $name, from $na addresses, $good answered with success. A tool on Google Cloud that collects exposed secrets sends this name."
+    more "Anyone can write a name, so this is worth a look, not proof. If a .env, .git or settings file was among the answers, replace every secret in it now: the tool signs in with them from other addresses, 19 minutes to 2 days later. Paper: $HARV"
+  done < "$WORK/hvnames"
+  # Its git step: info/refs, HEAD, info/refs, HEAD for one repository within seconds, and nothing else. A server that
+  # speaks only git's plain file protocol is asked this way; requests refused with 401 come first and are left out.
+  N="$(awk '
+    function sec(t,  a) { split(t, a, ":"); return a[2] * 3600 + a[3] * 60 + a[4] }
+    $6 != "\"GET" || $9 == 401 || $0 !~ /"git\/[0-9]/ { next }
+    { u = $7; sub(/\?.*/, "", u); ip = $1; day = substr($4, 1, 12); t = sec($4) }
+    u ~ /\/info\/refs$/ { r = substr(u, 1, length(u) - 10)
+      if (st[ip] == 2 && repo[ip] == r && d[ip] == day && t - t0[ip] <= 10) st[ip] = 3; else { st[ip] = 1; repo[ip] = r; d[ip] = day; t0[ip] = t }
+      next }
+    u ~ /\/HEAD$/ { r = substr(u, 1, length(u) - 5)
+      if (repo[ip] == r && d[ip] == day && t - t0[ip] <= 10 && st[ip] == 1) { st[ip] = 2; next }
+      if (repo[ip] == r && d[ip] == day && t - t0[ip] <= 10 && st[ip] == 3 && !(ip in hit)) { hit[ip] = 1; n++ }
+      st[ip] = 0; next }
+    { st[ip] = 0 } END { print n + 0 }' "$WORK/web")"
+  [ "$N" -gt 0 ] && { look "$N addresses asked this git server for info/refs and HEAD of one repository, twice within 10 seconds, and took nothing else: the way the tool that collects exposed secrets tries a stolen git token."; more "Worth a look, not proof: a script of yours can do the same. If you do not know the address, withdraw the token it used. Paper: $HARV"; }
+  # Its registry step: the list of all images first, then /v2/. Docker and other clients ask for /v2/ first.
+  N="$(awk '
+    function sec(t,  a) { split(t, a, ":"); return a[2] * 3600 + a[3] * 60 + a[4] }
+    $7 !~ /^\/v2\// { next }
+    { u = $7; sub(/\?.*/, "", u); ip = $1; day = substr($4, 1, 12); t = sec($4); near = (d[ip] == day && t - last[ip] <= 60) }
+    u == "/v2/_catalog" && !near { c[ip] = 1; tc[ip] = t; last[ip] = t; d[ip] = day; next }
+    u == "/v2/" && c[ip] && d[ip] == day && t - tc[ip] <= 10 && !(ip in hit) { hit[ip] = 1; n++ }
+    { c[ip] = 0; last[ip] = t; d[ip] = day } END { print n + 0 }' "$WORK/web")"
+  [ "$N" -gt 0 ] && { look "$N addresses asked this container registry for the list of all images (/v2/_catalog) and only then for /v2/: the order in which the tool that collects exposed secrets tries a stolen registry login. Docker asks for /v2/ first."; more "Worth a look, not proof. If you do not know the address, change the registry password and check which images hold secrets. Paper: $HARV"; }
   # A njRAT client hello (fields split by |'|'|) sent to a web port: on our decoy on 19 December it came from a scanner
   # replaying a known sample's hello to find njRAT control panels, not from an infected machine.
   N="$(grep -c -F "ll|'|'|" "$WORK/web" 2>/dev/null || true)"
@@ -1369,11 +1475,28 @@ fi
 # Databases and Redis: the ransom note, guessing, the rogue-server module.
 : > "$WORK/dblogs"
 for f in /var/log/mysql/*.log /var/log/mysql/*.err /var/log/mysqld.log /var/log/mariadb/*.log /var/lib/mysql/*.err /usr/local/var/mysql/*.err /opt/homebrew/var/mysql/*.err \
-         /var/log/postgresql/*.log /var/lib/pgsql/data/log/*.log /var/lib/pgsql/*/data/log/*.log; do [ -r "$f" ] && echo "$f" >> "$WORK/dblogs"; done
+         /var/log/postgresql/*.log /var/lib/pgsql/data/log/*.log /var/lib/pgsql/*/data/log/*.log \
+         /var/lib/mysql/*.log /var/lib/postgresql/data/log/*.log /var/lib/postgresql/*/main/log/*.log; do [ -r "$f" ] && echo "$f" >> "$WORK/dblogs"; done
+# 1.6.0: the cloud secret harvester's statements on PostgreSQL and MySQL (20 to 22 December): a list of all tables with
+# LIMIT 400 (second form LIMIT 150), then rows of tables named api_keys and payments. Only a log that holds statements
+# shows them (log_statement in PostgreSQL, the general log in MySQL). No statement or table name is copied into the report.
+HVLIST="select table_schema, table_name from information_schema\.tables where (table_type ?= ?'base table' and )?table_schema not in \([^)]*\) limit (400|150)([^0-9]|\$)"
+HVROWS="select \* from [^ ]*(api_keys|payments)[^ ]* limit (25|15)([^0-9]|\$)"
 while IFS= read -r f; do
   grep -q -F 'RECOVER_YOUR_DATA' "$f" 2>/dev/null && warn "$f mentions RECOVER_YOUR_DATA, the database the MySQL ransom bot creates for its note before it drops your tables."
   N="$(grep -c -E "Access denied for user|password authentication failed for user" "$f" 2>/dev/null || true)"
   [ "${N:-0}" -ge 20 ] 2>/dev/null && look "$f has $N failed database sign-ins. The ransom bot on our decoy guessed the root password first (empty or weak)."
+  N="$(grep -c -i -E -e "$HVLIST" "$f" 2>/dev/null || true)"
+  if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+    R="$(grep -c -i -E -e "$HVROWS" "$f" 2>/dev/null || true)"
+    if [ "${R:-0}" -gt 0 ] 2>/dev/null; then
+      warn "$f holds $N statements that list all tables with LIMIT 400 or LIMIT 150, and $R that read rows of tables named api_keys or payments: the statements of the tool that collects exposed secrets, after it signed in with a password from a file."
+      more "Unless a program of yours sends exactly these, change every database password and every key in those tables, and close the database to the internet. Paper: $HARV"
+    else
+      look "$f holds $N statements that list all tables with LIMIT 400 or LIMIT 150, worded as the tool that collects exposed secrets sends them after signing in with a password from a file."
+      more "Worth a look, not proof: a program of yours can send the same. Check which address signed in just before. Paper: $HARV"
+    fi
+  fi
 done < "$WORK/dblogs"
 for d in /var/lib/mysql /var/lib/mariadb /usr/local/var/mysql /opt/homebrew/var/mysql; do
   [ -d "$d" ] || continue
@@ -1391,6 +1514,14 @@ for f in /var/log/redis/*.log /usr/local/var/log/redis.log /opt/homebrew/var/log
     | grep -v -E '^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -n 5 | while read -r m; do
       warn "$f shows Redis following a server on the internet, $m. Attackers on our decoy made Redis do this to load their module (SLAVEOF, then system.exec)."
     done
+  # 1.6.0: the cloud secret harvester's nine searches, in this order. Redis writes no commands to its own log, so this
+  # shows only where the output of MONITOR or a proxy's log is kept here.
+  N="$(awk 'BEGIN { m = split("secret token key pass env aws stripe oauth config", w, " "); i = 0 }
+    { l = tolower($0); gsub(/"/, "", l); if (l !~ /scan 0 match \*[a-z]+\* count 200/) next
+      sub(/.*scan 0 match \*/, "", l); sub(/\*.*/, "", l)
+      if (l == w[i + 1]) { i++; if (i == m) { c++; i = 0 } } else i = (l == w[1]) ? 1 : 0 }
+    END { print c + 0 }' "$f" 2>/dev/null)"
+  [ "${N:-0}" -gt 0 ] 2>/dev/null && { look "$f shows nine SCAN searches in a fixed order (secret, token, key, pass, env, aws, stripe, oauth, config), $N times: how the tool that collects exposed secrets looks through a Redis it signed in to."; more "If that was not yours, change the Redis password and every secret stored in it, and close Redis to the internet. Paper: $HARV"; }
 done
 : > "$WORK/vnclogs"
 for f in /root/.vnc/*.log /home/*/.vnc/*.log "$HOME/.vnc/"*.log /var/log/x11vnc*.log /var/log/vncserver*.log; do [ -r "$f" ] && echo "$f" >> "$WORK/vnclogs"; done

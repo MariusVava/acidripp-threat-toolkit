@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.5.6"
+$Version = "1.6.0"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -255,11 +255,18 @@ foreach ($l in @(
   "0286c20415c10f4d454421938a52566a5b2489517c11b4b00706726a3fd1c026 sh4",
   "20c703ad7985643f7d2614375f422a033aa5d0998fe4f1a3689ebd2c3d3087ef m68k",
   "60b2109a67ea40d9b64d524d2f19491ada41dddabc3e2c2ca697f07996626a8b arc")) { $t = $l -split " "; $ThirdParty[$t[0]] = $t[1] }
+# 1.6.0: P2PInfect's ARM build, captured whole on 20 December. An infected Windows machine holds it too, to hand it on.
+$P2PArm = @{
+  "37b0ca119174346e118de33441a48be80c6989cf588874fee3f29515a4659967" = "P2PInfect's ARM build (arm_linux, 2,545,100 bytes), as our decoy captured it whole on 20 December"
+  "5b1941a9abb5be6ef6ad4463fd1e5b283410e760818f40243087dae88f8c63e6" = "P2PInfect's ARM build after unpacking (5,764,240 bytes); the worm itself never writes this form to disk, so somebody unpacked it here"
+  "8570a01c3b86525537653d0c410b1a529c3eb90e8c3cdc388187a52205db9d0f" = "the watchdog inside P2PInfect's ARM build, exactly as the build carries it"
+}
 if ($Hashes.Count -eq 0) { Info "The list has no malware hashes of our own at the moment." }
 if ($ThirdParty.Count -gt 0) {
   $bad = New-Object System.Collections.Generic.HashSet[string]
   foreach ($h in $Hashes) { [void]$bad.Add($h[1].ToLower()) }
   foreach ($k in $ThirdParty.Keys) { [void]$bad.Add($k) }
+  foreach ($k in $P2PArm.Keys) { [void]$bad.Add($k) }
   $dirs = @($env:TEMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, (Join-Path $env:USERPROFILE "Downloads")) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
   $files = @(foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force | Where-Object { $_.Length -lt 20MB } | Select-Object -First 1000 })
   $hits = 0; $done = 0
@@ -270,7 +277,11 @@ if ($ThirdParty.Count -gt 0) {
     if ($bad.Contains($h.ToLower())) {
       $hits++
       $own = @($Hashes | Where-Object { $_[1].ToLower() -eq $h.ToLower() }).Count -gt 0
-      if ($own -or -not $ThirdParty.ContainsKey($h.ToLower())) { Warn "$($f.FullName) is a file our decoys captured from attackers (SHA-256 $($h.ToLower()))." }
+      if ($P2PArm.ContainsKey($h.ToLower())) {
+        Warn "$($f.FullName) is $($P2PArm[$h.ToLower()]) (SHA-256 $($h.ToLower()))."
+        More "It runs on ARM Linux, not on Windows; P2PInfect's Windows build stores it to hand it to other machines. Section 7 looks for its other signs. Paper: $Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+      }
+      elseif ($own -or -not $ThirdParty.ContainsKey($h.ToLower())) { Warn "$($f.FullName) is a file our decoys captured from attackers (SHA-256 $($h.ToLower()))." }
       else { Warn "$($f.FullName) is the $($ThirdParty[$h.ToLower()]) build of the spider bot (SHA-256 $($h.ToLower())), as reported by the HoneypotFind project (github.com/ryzetv7505/HoneypotFind). We did not capture this file ourselves." }
       More "Do not run it. Disconnect the machine from the network and investigate how it arrived."
     }
@@ -369,13 +380,14 @@ if ($IsAdmin) {
   }
 }
 $iis = @(Get-ChildItem -Path "C:\inetpub\logs\LogFiles\*\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 6)
-$WebLines = New-Object System.Collections.Generic.List[object]       # ip, method, url, status, path, user agent, protocol version
+$WebLines = New-Object System.Collections.Generic.List[object]       # ip, method, url, status, path, user agent, protocol version, date and time, referring page
 foreach ($log in $iis) {
-  $iIp = -1; $iStem = -1; $iQuery = -1; $iStatus = -1; $iMethod = -1; $iUa = -1; $iVer = -1
+  $iIp = -1; $iStem = -1; $iQuery = -1; $iStatus = -1; $iMethod = -1; $iUa = -1; $iVer = -1; $iDate = -1; $iTime = -1; $iRef = -1
   foreach ($line in @(Get-Content -LiteralPath $log.FullName -Tail 200000)) {
     if ($line.StartsWith("#Fields:")) {
       $f = $line.Substring(8).Trim() -split " "
       $iIp = [Array]::IndexOf($f, "c-ip"); $iStem = [Array]::IndexOf($f, "cs-uri-stem"); $iQuery = [Array]::IndexOf($f, "cs-uri-query"); $iStatus = [Array]::IndexOf($f, "sc-status"); $iMethod = [Array]::IndexOf($f, "cs-method"); $iUa = [Array]::IndexOf($f, "cs(User-Agent)"); $iVer = [Array]::IndexOf($f, "cs-version")
+      $iDate = [Array]::IndexOf($f, "date"); $iTime = [Array]::IndexOf($f, "time"); $iRef = [Array]::IndexOf($f, "cs(Referer)")
       continue
     }
     if ($line.StartsWith("#") -or $iStem -lt 0) { continue }
@@ -386,7 +398,9 @@ foreach ($log in $iis) {
     $method = if ($iMethod -ge 0 -and $iMethod -lt $c.Count) { $c[$iMethod] } else { "" }
     $ua = if ($iUa -ge 0 -and $iUa -lt $c.Count) { $c[$iUa] } else { "" }
     $ver = if ($iVer -ge 0 -and $iVer -lt $c.Count) { $c[$iVer] } else { "" }
-    $WebLines.Add(@($ip, $method, $url, $status, $stem, $ua, $ver))
+    $when = if ($iDate -ge 0 -and $iTime -ge 0 -and $iTime -lt $c.Count -and $iDate -lt $c.Count) { "$($c[$iDate]) $($c[$iTime])" } else { "" }
+    $ref = if ($iRef -ge 0 -and $iRef -lt $c.Count) { $c[$iRef] } else { "" }
+    $WebLines.Add(@($ip, $method, $url, $status, $stem, $ua, $ver, $when, $ref))
   }
 }
 
@@ -535,8 +549,8 @@ $minerDirs = @($env:TEMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, (Join-Pat
 foreach ($d in $minerDirs) {
   foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 2MB } | Select-Object -First 4000)) {
     if ($f.Name -like "*_sign") {
-      $base = $f.Name.Substring(0, $f.Name.Length - 5)
-      $pair = (@("linux", "windows", "miner", "winminer", "arm_linux") -contains $base) -and (Test-Path -LiteralPath (Join-Path $f.DirectoryName $base) -PathType Leaf)
+      $signedName = $f.Name.Substring(0, $f.Name.Length - 5)
+      $pair = (@("linux", "windows", "miner", "winminer", "arm_linux") -contains $signedName) -and (Test-Path -LiteralPath (Join-Path $f.DirectoryName $signedName) -PathType Leaf)
       $lay = $false
       if ($f.Length -eq 1029) {
         $b = New-Object byte[] 1029
@@ -544,12 +558,15 @@ foreach ($d in $minerDirs) {
         try { $fs = [IO.File]::OpenRead($f.FullName); [void]$fs.Read($b, 0, 1029) } catch { } finally { if ($fs) { $fs.Close() } }
         $lay = ($b[1024] -eq 0 -and $b[1025] -eq 0 -and $b[1026] -eq 0 -and ($b[1027] -eq 0x40 -or $b[1027] -eq 0x1e))
       }
+      # 1.6.0: the last byte is the file's number; 5 was read in the ARM build of 20 December (no arm_linux_sign was captured)
+      $num = ""
+      if ($lay) { switch ([int]$b[1028]) { 1 { $num = " Its file number is 1: linux." } 2 { $num = " Its file number is 2: windows." } 3 { $num = " Its file number is 3: miner." } 4 { $num = " Its file number is 4: winminer." } 5 { $num = " Its file number is 5: arm_linux, the ARM build." } } }
       if ($pair) {
-        Warn "$($f.FullName) sits next to a file named $base. P2PInfect keeps each build it holds (linux, windows, miner, winminer, arm_linux) next to a signature file named so."
-        if ($lay) { More "Its layout matches: 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e and a file number, as in the four signature files our decoy captured on 17 December." }
+        Warn "$($f.FullName) sits next to a file named $signedName. P2PInfect keeps each build it holds (linux, windows, miner, winminer, arm_linux) next to a signature file named so."
+        if ($lay) { More "Its layout matches: 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e and a file number, as in the four signature files our decoy captured on 17 December.$num" }
         More $P2PShort; More "Paper: $P2P"
       } elseif ($lay) {
-        Warn "$($f.FullName) has 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e and a file number, the layout of the four P2PInfect signature files our decoy captured on 17 December."
+        Warn "$($f.FullName) has 1,029 bytes ending in 00 00 00 40 or 00 00 00 1e and a file number, the layout of the four P2PInfect signature files our decoy captured on 17 December.$num"
         More "P2PInfect checks each build against such a file before it uses or serves it. Look for the program next to it. $P2PShort Paper: $P2P"
       }
     } elseif ($f.Name -match "^winminer(\.exe)?$") {
@@ -821,6 +838,7 @@ if ($IsAdmin) {
     More "Unless that was you mistyping, change that account's password and review what it did."
   }
 }
+$Harv = "$Base/en/research/malware-analysis/cloud-secret-harvester/"
 if ($WebLines.Count -gt 0) {
   $fam = @(
     @("CVE-2017-17215", "Huawei HG532 router", "/ctrlt/DeviceUpgrade_1"), @("CVE-2018-10561", "GPON router", "/GponForm/diag_Form"),
@@ -840,14 +858,40 @@ if ($WebLines.Count -gt 0) {
     @("CVE-2026-2589", "Greenshift WordPress plugin settings backup with API keys", "/wp-content/uploads/greenshift[^/ ]*/settings_backup\.json"),
     @("CVE-2021-36260", "Hikvision camera", "/SDK/webLanguage"), @("CVE-2025-31324", "SAP Visual Composer upload", "/developmentserver/metadatauploader"),
     @("CVE-2022-22947", "Spring Cloud Gateway", "/actuator/gateway/routes"), @("Docker-API", "Docker Engine API", "/v1\.[0-9]+/containers/[^ ]*/(exec|archive|start)"),
-    @("traversal", "path traversal to system files", "(\.\./|\.\.%2[Ff]|%2[Ee]%2[Ee]%2[Ff])[^ ]*(etc/passwd|win\.ini)"), @("web-shells", "web shells left by other intruders", "/(alfa|0x|7|chosen|bless241|this_is_a_new_hello_world)\.php"))
+    @("traversal", "path traversal to system files", "(\.\./|\.\.%2[Ff]|%2[Ee]%2[Ee]%2[Ff])[^ ]*(etc/passwd|win\.ini)"), @("web-shells", "web shells left by other intruders", "/(alfa|0x|7|chosen|bless241|this_is_a_new_hello_world)\.php"),
+    # 1.6.0: look: always worth a look; check: a version check, reported only when answered with success; postnoref: as look,
+    # and only a POST that names no referring page (the block editor uses the same address, but from your admin page).
+    @("CVE-2026-63030", "WordPress 6.9.0 to 6.9.4 and 7.0.0 to 7.0.1, REST batch route", "(/wp-json/|rest_route=(/|%2F))batch(/|%2F)v1([/?&]|$)", "", "postnoref"),
+    @("CVE-2026-49772", "The Events Calendar 6.15.12 to 6.16.2, SQL injection in the sort order", "tec(/|%2F)v1(/|%2F)events(/|%2F)?[?&][^ ]*order(by)?=[^& ]*(\(|%28)"),
+    @("CVE-2026-49772", "The Events Calendar 6.15.12 to 6.16.2, version check", "/wp-content/plugins/the-events-calendar/readme\.txt", "", "check"),
+    @("CVE-2026-8206", "Kirki 6.0.0 to 6.0.6, version check", "/wp-content/plugins/kirki/readme\.txt", "", "check"),
+    @("CVE-2020-24186", "wpDiscuz 7.0 to 7.0.4, file upload", "admin-ajax\.php\?([^ ]*&)?action=wmuUploadFiles([& ]|$)"),
+    @("CVE-2020-10196", "Popup Builder before 3.64.1, script planted in a popup", "admin-ajax\.php\?([^ ]*&)?action=sgpb_autosave([& ]|$)"),
+    @("CVE-2023-5360", "Royal Elementor Addons before 1.3.79, file upload", "admin-ajax\.php\?([^ ]*&)?action=wpr_addons_upload_file([& ]|$)|/wp-content/uploads/wpr-addons/[^ ?]*\.php([/? ]|$)"),
+    @("CVE-2021-24284", "Kaswara up to 3.0.1, file upload", "admin-ajax\.php\?([^ ]*&)?action=uploadFontIcon([& ]|$)|/wp-content/uploads/kaswara/[^ ?]*\.php([/? ]|$)"),
+    @("CVE-2026-14229", "Ele Custom Skin (ECS) before 4.3.8, drafts and private pages", "admin-ajax\.php\?([^ ]*&)?action=ecsload([& ]|$)", "", "look"),
+    @("SAP-web-shell", "a web shell left on SAP NetWeaver, as after CVE-2025-31324", "/irj/[^/? ]+\.jsp\?([^ ]*&)?(c|cmd)="))
+  # What to say about the shapes added after 20 December. A web log holds the address of a request, not its body.
+  $VulnP = "$Base/en/vulnerabilities/"
+  $famNote = @{
+    "CVE-2026-63030" = "The log does not show what was in the request, and WordPress answers such a request the same way when it is up to date, so this is worth a look, not proof. The block editor uses the same address but names your admin page as the referring page; those requests are left out. Update WordPress to 6.9.5, 7.0.2 or later. Our page: ${VulnP}cve-2026-63030/"
+    "CVE-2026-49772" = "The request form is the one of the public exploit; on our website a visitor asked only for the plugin's version file (20 December). Update The Events Calendar to 6.16.3 or later. Our page: ${VulnP}cve-2026-49772/"
+    "CVE-2026-8206" = "Two addresses asked our website for this file on 20 December. Update Kirki to 6.0.7 or later. Our page: ${VulnP}cve-2026-8206/"
+    "CVE-2020-24186" = "A visitor of our website called this upload action on 20 December. An upload usually names the action inside the request, which a log does not show. Update wpDiscuz to 7.0.5 or later and look for PHP files in wp-content/uploads. Our page: ${VulnP}cve-2020-24186/"
+    "CVE-2020-10196" = "A visitor of our website called this action on 20 December. Update Popup Builder and read the scripts in your popups. Our page: ${VulnP}cve-2020-10196/"
+    "CVE-2023-5360" = "A visitor of our website looked for a PHP file of its own in this plugin's upload folder on 20 December; the action's name is from the public exploit. No PHP file belongs in that folder. Our page: ${VulnP}cve-2023-5360/"
+    "CVE-2021-24284" = "A visitor of our website looked for a PHP file of its own in this plugin's upload folder on 20 December; the action's name is from the public exploit. Remove the plugin and every PHP file in that folder. Our page: ${VulnP}cve-2021-24284/"
+    "CVE-2026-14229" = "A visitor of our website called this action on 20 December. That it is the one the CVE means is our reading, and the plugin itself can use it, so this is worth a look, not proof. Update to 4.3.8 or later. Our page: ${VulnP}cve-2026-14229/"
+    "SAP-web-shell" = "One request asked such a page to repeat a word, which tests whether a shell is there (20 December). If this machine is an SAP server and one was answered with success, treat it as broken into. Our page: ${VulnP}cve-2025-31324/"
+  }
   $RxFam = [Text.RegularExpressions.RegexOptions]"IgnoreCase, CultureInvariant"   # see section 6
   $srvCves = @($Exploits | ForEach-Object { $_[1] })
   foreach ($x in $fam) {
-    if ($srvCves -contains $x[0]) { continue }   # the server's list already covers it (section 6)
+    $mode = if ($x.Count -gt 4) { $x[4] } else { "" }
+    if ($mode -ne "check" -and $srvCves -contains $x[0]) { continue }   # the server's list already covers it (section 6)
     $re = New-Object Regex ($x[2], $RxFam); $total = 0; $good = 0
     $not = if ($x.Count -gt 3 -and $x[3]) { New-Object Regex ($x[3], $RxFam) } else { $null }
-    foreach ($w in $WebLines) { if ($re.IsMatch($w[2]) -and -not ($not -and $not.IsMatch($w[2]))) { $total++; if ($w[3].StartsWith("2")) { $good++ } } }
+    foreach ($w in $WebLines) { if ($mode -eq "postnoref" -and ($w[1] -ne "POST" -or $w[8] -ne "-")) { continue }; if ($re.IsMatch($w[2]) -and -not ($not -and $not.IsMatch($w[2]))) { $total++; if ($w[3].StartsWith("2")) { $good++ } } }
     if ($total -eq 0) { continue }
     if ($x.Count -gt 4 -and $x[4] -eq "look2xx") {
       if ($good -eq 0) { continue }
@@ -855,8 +899,16 @@ if ($WebLines.Count -gt 0) {
       More "If this machine runs Confluence 8.0.0 to 8.5.1, look for unexpected members of confluence-administrators, new user accounts and unknown plugins, and update. If it does not, the answer is your site's normal page and this is a false alarm. Our page: $Base/en/vulnerabilities/cve-2023-22515/"
       continue
     }
+    if ($mode -eq "check") {
+      if ($good -eq 0) { continue }   # the plugin is not here: nothing to do
+      Look "$($x[0]) ($($x[1])): $good of $total requests for the plugin's version file in the log were answered with success. Scanners read it to pick sites to attack; on its own it is only a check."; More $famNote[$x[0]]
+      continue
+    }
+    if ($mode -eq "look" -or $mode -eq "postnoref") { Look "$($x[0]) ($($x[1])): $total requests in the log, $good answered with success."; More $famNote[$x[0]]; continue }
     if ($good -gt 0) { Warn "$($x[0]) ($($x[1])): $total requests in the log, $good answered with success."; More "If this machine runs it, check the version against the fix now. If it does not, the answer is your site's normal page and this is a false alarm." }
+    elseif ($famNote.ContainsKey($x[0])) { Look "$($x[0]) ($($x[1])): $total requests in the log, none answered with success." }
     else { Look "$($x[0]) ($($x[1])): $total requests in the log, none answered with success. Our decoys recorded the same requests." }
+    if ($famNote.ContainsKey($x[0])) { More $famNote[$x[0]] }
     if ($x[0] -eq "CVE-2022-26134") { More "Our page: $Base/en/vulnerabilities/cve-2022-26134/" }
     if ($x[0] -eq "CVE-2026-2589") { More "A success means the file was served: replace every AI, map and Turnstile key it held (section 7 reads the file if this machine has it) and update Greenshift to 12.8.4 or later. Our page: $Base/en/vulnerabilities/cve-2026-2589/" }
     if ($x[0] -eq "CVE-2026-142748") { More "A success does not prove the code ran: the public check only adds a header named X-Marker, and servers answer 200 or 500 either way. Install the December 2026 .NET Framework update and look for w3wp.exe starting cmd.exe. Our page: $Base/en/vulnerabilities/cve-2026-142748/" }
@@ -872,6 +924,48 @@ if ($WebLines.Count -gt 0) {
       More "The code asks the server to write NEMESIIS-RCE: and its machine name into the answer and to set a header X-NemesIIS. On IIS a success means it may have run: install the December 2026 .NET Framework update, look for w3wp.exe starting cmd.exe and treat the server as broken into. Our page: $Base/en/vulnerabilities/cve-2026-142748/"
     } else { Look "$nkText; none answered with success."; More "The kit tries one .NET build folder after another (x86, then amd64). Our page: $Base/en/vulnerabilities/cve-2026-142748/" }
   }
+  # 1.6.0: the cloud secret harvester (19 to 22 December): it reads .env and .git files and signs in with the secrets
+  # hours later, from other addresses. Its names (IIS writes a blank as +); "Kestrel/1.0" counts only after a Chrome
+  # string, as it sends it (a web server and at least one company's crawler are called Kestrel too). Its git step:
+  # info/refs, HEAD, info/refs, HEAD for one repository within 10 seconds and nothing else (401 answers left out). Its
+  # registry step: /v2/_catalog, then /v2/; Docker and other clients ask for /v2/ first.
+  $hvName = @{}; $hvGit = @{}; $hvReg = @{}; $gs = @{}; $rs = @{}
+  foreach ($w in $WebLines) {
+    $name = ""
+    if ($w[5].Contains("PostureV3/1.0")) { if ($w[5] -match "compatible;[+ ]PostureV3/1\.0") { $name = "PostureV3/1.0" } }
+    elseif ($w[5].Contains("ArchiveResearch/1.0")) { $name = "ArchiveResearch/1.0" }
+    elseif ($w[5].EndsWith("Kestrel/1.0")) { if ($w[5] -match "Chrome/[0-9.]+[+ ]Safari/[0-9.]+[+ ]Kestrel/1\.0$") { $name = "Kestrel/1.0" } }
+    if ($name) {
+      if (-not $hvName.ContainsKey($name)) { $hvName[$name] = @{ n = 0; good = 0; ips = @{} } }
+      $hvName[$name].n++; $hvName[$name].ips[$w[0]] = $true; if ($w[3].StartsWith("2")) { $hvName[$name].good++ }
+    }
+    $isGit = $w[1] -eq "GET" -and $w[3] -ne "401" -and $w[5].StartsWith("git/"); $isReg = $w[4].StartsWith("/v2/")
+    if (-not $isGit -and -not $isReg) { continue }
+    $t = [DateTime]::MinValue
+    if (-not [DateTime]::TryParseExact($w[7], "yyyy-MM-dd HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$t)) { continue }
+    if ($isGit) {
+      $g = $gs[$w[0]]; $kind = ""; $repo = ""
+      if ($w[4].EndsWith("/info/refs")) { $kind = "r"; $repo = $w[4].Substring(0, $w[4].Length - 10) } elseif ($w[4].EndsWith("/HEAD")) { $kind = "h"; $repo = $w[4].Substring(0, $w[4].Length - 5) }
+      $same = $g -and $g.repo -ceq $repo -and [Math]::Abs(($t - $g.t).TotalSeconds) -le 10
+      if ($kind -eq "r") { if ($same -and $g.st -eq 2) { $g.st = 3 } else { $gs[$w[0]] = @{ st = 1; repo = $repo; t = $t } } }
+      elseif ($kind -eq "h" -and $same -and $g.st -eq 1) { $g.st = 2 }
+      else { if ($kind -eq "h" -and $same -and $g.st -eq 3) { $hvGit[$w[0]] = $true }; $gs.Remove($w[0]) }
+    }
+    if ($isReg) {
+      $r = $rs[$w[0]]
+      if ($w[4] -eq "/v2/_catalog" -and -not ($r -and [Math]::Abs(($t - $r.last).TotalSeconds) -le 60)) { $rs[$w[0]] = @{ cat = $true; t = $t; last = $t } }
+      else {
+        if ($w[4] -eq "/v2/" -and $r -and $r.cat -and [Math]::Abs(($t - $r.t).TotalSeconds) -le 10) { $hvReg[$w[0]] = $true }
+        $rs[$w[0]] = @{ cat = $false; t = $t; last = $t }
+      }
+    }
+  }
+  foreach ($k in @($hvName.Keys | Sort-Object)) {
+    Look "$($hvName[$k].n) requests in the log carry the name $k, from $($hvName[$k].ips.Count) addresses, $($hvName[$k].good) answered with success. A tool on Google Cloud that collects exposed secrets sends this name."
+    More "Anyone can write a name, so this is worth a look, not proof. If a .env, .git or settings file was among the answers, replace every secret in it now: the tool signs in with them from other addresses, 19 minutes to 2 days later. Paper: $Harv"
+  }
+  if ($hvGit.Count -gt 0) { Look "$($hvGit.Count) addresses asked this git server for info/refs and HEAD of one repository, twice within 10 seconds, and took nothing else: the way the tool that collects exposed secrets tries a stolen git token."; More "Worth a look, not proof: a script of yours can do the same. If you do not know the address, withdraw the token it used. Paper: $Harv" }
+  if ($hvReg.Count -gt 0) { Look "$($hvReg.Count) addresses asked this container registry for the list of all images (/v2/_catalog) and only then for /v2/: the order in which the tool that collects exposed secrets tries a stolen registry login. Docker asks for /v2/ first."; More "Worth a look, not proof. If you do not know the address, change the registry password and check which images hold secrets. Paper: $Harv" }
   # The ASUS AiCloud chain uses made-up request methods (SETROOTCERTIFICATE, then APPLYAPP) on the path /favicon.ico/.
   $asus = @($WebLines | Where-Object { $_[1] -eq "SETROOTCERTIFICATE" -or $_[1] -eq "APPLYAPP" -or $_[4] -eq "/favicon.ico/" })
   if ($asus.Count -gt 0) {
@@ -922,6 +1016,37 @@ if ($WebLines.Count -gt 0) {
   foreach ($w in $WebLines) { if ($w[3].StartsWith("2") -and $pathSet2.ContainsKey($w[4].ToLower())) { $secretIps[$w[0]] = $true } }
   foreach ($a in $Accepted) { if ($secretIps.ContainsKey($a[0])) { Warn "$($a[0]) was served a secret file by this web server and also signed in as '$($a[1])'. On our decoys stolen keys were used within seconds this way." } }
 }
+# 1.6.0: the cloud secret harvester's statements on PostgreSQL and MySQL: a list of all tables with LIMIT 400 (second form
+# LIMIT 150), then rows of tables named api_keys and payments. Only a log that holds statements shows them (log_statement
+# in PostgreSQL, the general log in MySQL). No statement or table name is copied into the report.
+$DbRead = 0
+$hvList = "select table_schema, table_name from information_schema\.tables where (table_type ?= ?'base table' and )?table_schema not in \([^)]*\) limit (400|150)([^0-9]|$)"
+$hvRows = "select \* from [^ ]*(api_keys|payments)[^ ]* limit (25|15)([^0-9]|$)"
+$dbLogs = @(@($myDirs | ForEach-Object { Get-ChildItem -LiteralPath $_ -File -Filter "*.log" }) + @(Get-ChildItem -Path "C:\Program Files\PostgreSQL\*\data\log\*.log", "C:\Program Files\PostgreSQL\*\data\pg_log\*.log" -File) | Where-Object { $_ } | Sort-Object LastWriteTime -Descending | Select-Object -First 30)
+foreach ($f in $dbLogs) {
+  $DbRead++
+  $n = @(Select-String -LiteralPath $f.FullName -Pattern $hvList).Count
+  if ($n -eq 0) { continue }
+  $r = @(Select-String -LiteralPath $f.FullName -Pattern $hvRows).Count
+  if ($r -gt 0) {
+    Warn "$($f.FullName) holds $n statements that list all tables with LIMIT 400 or LIMIT 150, and $r that read rows of tables named api_keys or payments: the statements of the tool that collects exposed secrets, after it signed in with a password from a file."
+    More "Unless a program of yours sends exactly these, change every database password and every key in those tables, and close the database to the internet. Paper: $Harv"
+  } else {
+    Look "$($f.FullName) holds $n statements that list all tables with LIMIT 400 or LIMIT 150, worded as the tool that collects exposed secrets sends them after signing in with a password from a file."
+    More "Worth a look, not proof: a program of yours can send the same. Check which address signed in just before. Paper: $Harv"
+  }
+}
+# Its nine Redis searches, in this order. Redis writes no commands to its own log, so this shows only where the output of
+# MONITOR or a proxy's log is kept beside it.
+$scanWords = "secret", "token", "key", "pass", "env", "aws", "stripe", "oauth", "config"
+foreach ($f in @(Get-ChildItem -Path "C:\Program Files\Redis\*", "C:\Program Files\Redis\Logs\*", "C:\Redis\*", "C:\Redis\Logs\*" -File | Where-Object { $_.Extension -eq ".log" -or $_.Name -like "*log*.txt" } | Select-Object -First 20)) {
+  $DbRead++; $i = 0; $n = 0
+  foreach ($m in @(Select-String -LiteralPath $f.FullName -Pattern 'scan"? "?0"? "?match"? "?\*([a-z]+)\*"? "?count"? "?200')) {
+    $word = $m.Matches[0].Groups[1].Value
+    if ($word -eq $scanWords[$i]) { $i++; if ($i -eq $scanWords.Count) { $n++; $i = 0 } } elseif ($word -eq $scanWords[0]) { $i = 1 } else { $i = 0 }
+  }
+  if ($n -gt 0) { Look "$($f.FullName) shows nine SCAN searches in a fixed order (secret, token, key, pass, env, aws, stripe, oauth, config), $n times: how the tool that collects exposed secrets looks through a Redis it signed in to."; More "If that was not yours, change the Redis password and every secret stored in it, and close Redis to the internet. Paper: $Harv" }
+}
 # PowerShell's command history: commands ending in echo ___DONE_<number>___, the end-of-output marker of the AI agent
 # that named itself ARTEX on our decoy. Other users' histories need administrator rights.
 $hist = @(Get-ChildItem -Path "C:\Users\*\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\*_history.txt" -File -Force -ErrorAction SilentlyContinue)
@@ -931,7 +1056,7 @@ if ($doneHist.Count -gt 0) {
   More ("Found in: " + ($doneHist -join ", "))
 }
 if ((Flagged) -gt $before) { }
-elseif ($IsAdmin -or $WebLines.Count -gt 0) { Ok "No guessing wave, guessed sign-in or exploit request of the kinds we recorded in the logs read." }
+elseif ($IsAdmin -or $WebLines.Count -gt 0 -or $DbRead -gt 0) { Ok "No guessing wave, guessed sign-in or exploit request of the kinds we recorded in the logs read." }
 else { Info "The sign-in logs need administrator rights and no IIS log was found, so there was no log to read here." }
 
 # ---- 9. passwords in setting files ---------------------------------------------------------------------
