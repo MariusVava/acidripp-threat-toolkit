@@ -528,6 +528,7 @@ if [ ! -s "$WORK/addr" ]; then skip "The address list could not be downloaded.";
     FOUND=0
     while IFS="$TAB" read -r _ cve product pattern seen where; do
       [ "$where" = "product" ] && continue   # also the product's everyday address: not an attempt
+      case "$cve" in CVE-2026-63030|CVE-2026-49772|CVE-2020-24186|CVE-2020-10196|CVE-2023-5360|CVE-2021-24284) continue ;; esac   # the 1.6.0 checks further down say more
       total="$(grep -c -i -E -e "$pattern" "$WORK/web" 2>/dev/null || true)"
       [ "${total:-0}" -gt 0 ] 2>/dev/null || continue
       FOUND=1
@@ -1341,7 +1342,9 @@ EOF
       SAP-web-shell) echo "One request asked such a page to repeat a word, which tests whether a shell is there (20 December). If this machine is an SAP server and one was answered with success, treat it as broken into. Our page: ${P}cve-2025-31324/" ;;
     esac
   }
-  awk -F '\t' '{print $2}' "$WORK/exploits" | sort -u > "$WORK/srvcves"
+  # These six stay with this scanner when the server's list names them too: its pattern for CVE-2026-63030 needs the
+  # content of a request, which no web log holds, and the notes below say what each request means.
+  awk -F '\t' '{print $2}' "$WORK/exploits" | sort -u | grep -v -x -E 'CVE-2026-63030|CVE-2026-49772|CVE-2020-24186|CVE-2020-10196|CVE-2023-5360|CVE-2021-24284' > "$WORK/srvcves" || true
   while IFS="$TAB" read -r id what pattern not mode; do
     [ "${mode:-}" = check ] || ! grep -q -x -F -e "$id" "$WORK/srvcves" || continue   # the server's list already covers it (section 7)
     grep -i -E -e "$pattern" "$WORK/web" 2>/dev/null > "$WORK/famhit"   # case-insensitive like section 7 and the Windows scanner

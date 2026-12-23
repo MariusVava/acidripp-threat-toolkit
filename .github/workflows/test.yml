@@ -572,9 +572,14 @@ jobs:
           $log = "C:\inetpub\logs\LogFiles\W3SVC1\u_ex261222.log"; $my = "C:\xampp\mysql\data"; $rd = "C:\Program Files\Redis\Logs"
           New-Item -ItemType Directory -Force off160, C:\inetpub\logs\LogFiles\W3SVC1, $my, $rd | Out-Null
           Get-Content off\indicators.tsv -Encoding UTF8 | Where-Object { $_ -notmatch "^sha256\s(37b0ca119174346e|5b1941a9abb5be6e|8570a01c3b865255)" } | Set-Content off160\indicators.tsv -Encoding UTF8
+          # The live list may or may not name these CVEs yet; the scanner's own checks must answer either way.
+          Add-Content off160\indicators.tsv (("exploit", 'CVE-2026-63030', 'WordPress 6.9.0 to 6.9.4 and 7.0.0 to 7.0.1', 'batch(/|%2f)v1[^{"]*\{ *"requests" *: *\[ *\]', "1", "logs") -join "`t") -Encoding UTF8
+          Add-Content off160\indicators.tsv (("exploit", 'CVE-2023-5360', 'Royal Elementor Addons for WordPress', '/uploads/wpr-addons/[^? ]*\.php', "1", "logs") -join "`t") -Encoding UTF8
           Copy-Item off\addresses.txt off160\
           $wrap = Join-Path (Get-Location) "off160\run.ps1"
           Set-Content $wrap @'
+          # Windows PowerShell 5.1 has Get-FileHash as a function of this module: loaded later, it would replace the stand-in.
+          Import-Module Microsoft.PowerShell.Utility
           function Get-FileHash { param([string]$LiteralPath, [string]$Algorithm)
             $h = "0" * 64
             if ($LiteralPath -like "*zz-standin-160-arm*") { $h = "37b0ca119174346e118de33441a48be80c6989cf588874fee3f29515a4659967" }
@@ -1066,6 +1071,9 @@ jobs:
           # sha256sum reports as P2PInfect's ARM build, and on Linux copies of bash started and deleted. Nothing malicious runs.
           T="$RUNNER_TEMP/h160"; mkdir -p "$T" off160
           grep -v -E "^sha256.(37b0ca119174346e|5b1941a9abb5be6e|8570a01c3b865255)" off/indicators.tsv > off160/indicators.tsv; cp off/addresses.txt off160/
+          # The live list may or may not name these CVEs yet; the scanner's own checks must answer either way.
+          printf '%s\t%s\t%s\t%s\t1\tlogs\n' exploit 'CVE-2026-63030' 'WordPress 6.9.0 to 6.9.4 and 7.0.0 to 7.0.1' 'batch(/|%2f)v1[^{"]*\{ *"requests" *: *\[ *\]' >> off160/indicators.tsv
+          printf '%s\t%s\t%s\t%s\t1\tlogs\n' exploit 'CVE-2023-5360' 'Royal Elementor Addons for WordPress' '/uploads/wpr-addons/[^? ]*\.php' >> off160/indicators.tsv
           sudo mkdir -p /var/log/nginx /var/log/mysql /var/log/postgresql /var/log/redis
           sudo tee /var/log/nginx/access160.log >/dev/null <<'EOF'
           198.51.100.10 - - [22/Dec/2026:10:00:00 +0000] "POST /wp-json/batch/v1?_locale=user HTTP/1.1" 207 10 "https://shop.example/wp-admin/site-editor.php" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"

@@ -86,6 +86,9 @@ if (-not $IndText -or $IndText -notmatch "(?m)^generated`t") {
 }
 $Rows = @($IndText -split "`r?`n" | Where-Object { $_ -and -not $_.StartsWith("#") } | ForEach-Object { , ($_ -split "`t") })
 function Kind([string]$k) { , @($Rows | Where-Object { $_[0] -eq $k }) }
+# These stay with this scanner when the server's list names them too: its pattern for CVE-2026-63030 needs the content of
+# a request, which no web log holds, and the scanner's notes say what each request means.
+$LocalCves = "CVE-2026-63030", "CVE-2026-49772", "CVE-2020-24186", "CVE-2020-10196", "CVE-2023-5360", "CVE-2021-24284"
 $Ports = Kind "port"; $Paths = Kind "path"; $Exploits = Kind "exploit"; $Hashes = Kind "sha256"; $Control = Kind "control"; $Dropped = Kind "dropped"; $Users = Kind "user"
 # Every WordPress or PHP site has these entry pages; lists built before 6 December 2026 still carry them.
 $Paths = @($Paths | Where-Object { $_[1] -notmatch "^/(wp-login\.php|index\.php|xmlrpc\.php|wp-cron\.php|\.gitignore)$" })
@@ -427,7 +430,8 @@ else {
     # Case-insensitive, as -match is: percent-encoding may be written %7b or %7B, and Log4j reads ${JnDi: like ${jndi:.
     # CultureInvariant: under a Turkish culture a plain IgnoreCase folds I to a dotless i and misses JNDI.
     $RxOpt = [Text.RegularExpressions.RegexOptions]"IgnoreCase, CultureInvariant"
-    $rx = @(foreach ($x in $Exploits) { if ($x.Count -lt 6 -or $x[5] -ne "product") { try { [pscustomobject]@{ Cve = $x[1]; Product = $x[2]; Rx = New-Object Regex ($x[3], $RxOpt); Total = 0; Good = 0 } } catch { } } })
+    # The six CVEs in $LocalCves are left to the 1.6.0 checks further down, which say more.
+    $rx = @(foreach ($x in $Exploits) { if (($x.Count -lt 6 -or $x[5] -ne "product") -and $LocalCves -notcontains $x[1]) { try { [pscustomobject]@{ Cve = $x[1]; Product = $x[2]; Rx = New-Object Regex ($x[3], $RxOpt); Total = 0; Good = 0 } } catch { } } })
     # Besides the list, the cloud key and build files the stolen-secrets checkers asked our sites for by name since
     # 10 December (Google Cloud key files, GitHub Actions and GitLab CI files, the Symfony phpinfo page).
     $secretRx = New-Object Regex ('(gcpkey|gcp[-_]key|service[-_]account|application_default_credentials)[^/]*\.json$|/\.github/workflows/[^/]+\.ya?ml$|/\.gitlab-ci\.yml$|/_profiler/phpinfo', $RxOpt)
@@ -885,7 +889,7 @@ if ($WebLines.Count -gt 0) {
     "SAP-web-shell" = "One request asked such a page to repeat a word, which tests whether a shell is there (20 December). If this machine is an SAP server and one was answered with success, treat it as broken into. Our page: ${VulnP}cve-2025-31324/"
   }
   $RxFam = [Text.RegularExpressions.RegexOptions]"IgnoreCase, CultureInvariant"   # see section 6
-  $srvCves = @($Exploits | ForEach-Object { $_[1] })
+  $srvCves = @($Exploits | ForEach-Object { $_[1] } | Where-Object { $LocalCves -notcontains $_ })
   foreach ($x in $fam) {
     $mode = if ($x.Count -gt 4) { $x[4] } else { "" }
     if ($mode -ne "check" -and $srvCves -contains $x[0]) { continue }   # the server's list already covers it (section 6)
