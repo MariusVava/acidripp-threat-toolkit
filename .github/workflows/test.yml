@@ -91,6 +91,57 @@ env:
   NEW_CHECKS_156_LINUX: |
     carries the hidden Monero wallet of P2PInfect's Windows miner
     names c3pool.org, a public Monero mining pool, in its command line
+  # 1.6.0: P2PInfect's ARM build captured whole (20 December): its number in a signature file; the cloud secret harvester
+  # (19 to 22 December) by its names, its git and registry steps, its table lists and its Redis searches; and the request
+  # shapes of the WordPress and SAP attacks of 20 December.
+  NEW_CHECKS_160: |
+    Its file number is 5: arm_linux, the ARM build.
+    zz-standin-160-arm is P2PInfect's ARM build (arm_linux, 2,545,100 bytes)
+    zz-standin-160-unpacked is P2PInfect's ARM build after unpacking
+    zz-standin-160-dog is the watchdog inside P2PInfect's ARM build
+    2 requests in the log carry the name PostureV3/1.0, from 2 addresses, 1 answered with success
+    1 requests in the log carry the name ArchiveResearch/1.0, from 1 addresses
+    1 requests in the log carry the name Kestrel/1.0, from 1 addresses
+    1 addresses asked this git server for info/refs and HEAD of one repository, twice within 10 seconds
+    1 addresses asked this container registry for the list of all images (/v2/_catalog) and only then for /v2/
+    list160.log holds 1 statements that list all tables with LIMIT 400 or LIMIT 150, worded as
+    rows160.log holds 2 statements that list all tables with LIMIT 400 or LIMIT 150, and 3 that read rows
+    shows nine SCAN searches in a fixed order (secret, token, key, pass, env, aws, stripe, oauth, config), 1 times
+    CVE-2026-63030 (WordPress 6.9.0 to 6.9.4 and 7.0.0 to 7.0.1, REST batch route): 2 requests in the log
+    CVE-2026-49772 (The Events Calendar 6.15.12 to 6.16.2, SQL injection in the sort order): 1 requests in the log
+    CVE-2026-49772 (The Events Calendar 6.15.12 to 6.16.2, version check): 1 of 2 requests
+    CVE-2026-8206 (Kirki 6.0.0 to 6.0.6, version check): 1 of 3 requests
+    CVE-2020-24186 (wpDiscuz 7.0 to 7.0.4, file upload): 1 requests in the log
+    CVE-2020-10196 (Popup Builder before 3.64.1, script planted in a popup): 1 requests in the log
+    CVE-2023-5360 (Royal Elementor Addons before 1.3.79, file upload): 2 requests in the log, 1 answered with success
+    CVE-2021-24284 (Kaswara up to 3.0.1, file upload): 2 requests in the log
+    CVE-2026-14229 (Ele Custom Skin (ECS) before 4.3.8, drafts and private pages): 1 requests in the log
+    SAP-web-shell (a web shell left on SAP NetWeaver, as after CVE-2025-31324): 1 requests in the log
+  # Linux only: the watchdog running from a deleted /tmp/bash, a deleted program recognised by its hash, and the firewall
+  # script's last two rules when no Redis client was connected (a stand-in iptables prints them; no rule is changed).
+  NEW_CHECKS_160_LINUX: |
+    It runs from /tmp/bash and that file is already deleted
+    The running program is the watchdog inside P2PInfect's ARM build
+    The firewall closes Redis (port 6379) to everyone and opens one high port in the very next rule
+  # Ordinary traffic that looks alike must give none of the lines above; any part of one of these is a false alarm.
+  QUIET_160: |
+    Its file number is
+    P2PInfect's ARM build
+    requests in the log carry the name
+    addresses asked this
+    that list all tables
+    nine SCAN searches
+    that file is already deleted
+    The firewall closes Redis
+    CVE-2026-63030 (
+    CVE-2026-49772 (
+    CVE-2026-8206 (
+    CVE-2020-24186 (
+    CVE-2020-10196 (
+    CVE-2023-5360 (
+    CVE-2021-24284 (
+    CVE-2026-14229 (
+    SAP-web-shell (
 jobs:
   windows:
     runs-on: windows-latest
@@ -512,6 +563,139 @@ jobs:
           $out | Select-Object -First 4
           if (-not ($out -match "^== Summary ==$")) { Write-Host "The scan did not finish."; exit 1 }
           exit 0
+      - name: 1.6.0 checks fire and ordinary traffic stays quiet, Windows PowerShell 5.1 and PowerShell 7
+        shell: powershell
+        run: |
+          # Ordinary traffic first, then harmless stand-ins, as in the Linux and macOS job: IIS log lines with documentation
+          # addresses, database and Redis logs with made-up names, an arm_linux_sign file, and text files whose hash a stand-in
+          # Get-FileHash reports as P2PInfect's ARM build (it exists only inside the scan's own PowerShell).
+          $log = "C:\inetpub\logs\LogFiles\W3SVC1\u_ex261222.log"; $my = "C:\xampp\mysql\data"; $rd = "C:\Program Files\Redis\Logs"
+          New-Item -ItemType Directory -Force off160, C:\inetpub\logs\LogFiles\W3SVC1, $my, $rd | Out-Null
+          Get-Content off\indicators.tsv -Encoding UTF8 | Where-Object { $_ -notmatch "^sha256\s(37b0ca119174346e|5b1941a9abb5be6e|8570a01c3b865255)" } | Set-Content off160\indicators.tsv -Encoding UTF8
+          Copy-Item off\addresses.txt off160\
+          $wrap = Join-Path (Get-Location) "off160\run.ps1"
+          Set-Content $wrap @'
+          function Get-FileHash { param([string]$LiteralPath, [string]$Algorithm)
+            $h = "0" * 64
+            if ($LiteralPath -like "*zz-standin-160-arm*") { $h = "37b0ca119174346e118de33441a48be80c6989cf588874fee3f29515a4659967" }
+            if ($LiteralPath -like "*zz-standin-160-unpacked*") { $h = "5b1941a9abb5be6ef6ad4463fd1e5b283410e760818f40243087dae88f8c63e6" }
+            if ($LiteralPath -like "*zz-standin-160-dog*") { $h = "8570a01c3b86525537653d0c410b1a529c3eb90e8c3cdc388187a52205db9d0f" }
+            [pscustomobject]@{ Hash = $h.ToUpper() } }
+          . .\scanners\acidripp-scan.ps1 -Offline off160 -NoReport
+          '@
+          Set-Content $log @(
+            '#Software: Microsoft Internet Information Services 10.0',
+            '#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken',
+            '2026-12-22 10:00:00 10.0.0.1 POST /wp-json/batch/v1 _locale=user 443 - 198.51.100.10 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64;+rv:148.0)+Gecko/20100101+Firefox/148.0 https://shop.example/wp-admin/site-editor.php 207 0 0 5',
+            '2026-12-22 10:00:01 10.0.0.1 GET /wp-json/tec/v1/events orderby=event_date&order=ASC 443 - 198.51.100.10 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64;+rv:148.0)+Gecko/20100101+Firefox/148.0 https://shop.example/ 200 0 0 5',
+            '2026-12-22 10:00:02 10.0.0.1 GET /wp-content/uploads/wpr-addons/templates/header.css - 443 - 198.51.100.10 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64;+rv:148.0)+Gecko/20100101+Firefox/148.0 https://shop.example/ 200 0 0 5',
+            '2026-12-22 10:00:03 10.0.0.1 GET /wp-content/uploads/kaswara/fonts_icon/set/style.css - 443 - 198.51.100.10 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64;+rv:148.0)+Gecko/20100101+Firefox/148.0 https://shop.example/ 200 0 0 5',
+            '2026-12-22 10:00:04 10.0.0.1 POST /wp-admin/admin-ajax.php - 443 - 198.51.100.10 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64;+rv:148.0)+Gecko/20100101+Firefox/148.0 https://shop.example/ 200 0 0 5',
+            '2026-12-22 10:00:05 10.0.0.1 GET /wp-admin/admin-ajax.php action=heartbeat 443 - 198.51.100.10 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64;+rv:148.0)+Gecko/20100101+Firefox/148.0 https://shop.example/ 200 0 0 5',
+            '2026-12-22 10:00:06 10.0.0.1 GET /irj/portal c=1 443 - 198.51.100.10 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64;+rv:148.0)+Gecko/20100101+Firefox/148.0 - 200 0 0 5',
+            '2026-12-22 10:00:07 10.0.0.1 GET /wp-content/plugins/kirki/readme.txt - 443 - 198.51.100.11 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 404 0 0 5',
+            '2026-12-22 10:00:08 10.0.0.1 GET /wp-content/plugins/the-events-calendar/readme.txt - 443 - 198.51.100.11 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 404 0 0 5',
+            '2026-12-22 10:01:00 10.0.0.1 GET /v2/ - 443 - 198.51.100.12 docker/27.3.1+go/go1.22.7 - 200 0 0 5',
+            '2026-12-22 10:01:01 10.0.0.1 GET /v2/_catalog - 443 - 198.51.100.12 docker/27.3.1+go/go1.22.7 - 200 0 0 5',
+            '2026-12-22 10:01:02 10.0.0.1 GET /v2/ - 443 - 198.51.100.12 docker/27.3.1+go/go1.22.7 - 200 0 0 5',
+            '2026-12-22 10:02:00 10.0.0.1 GET /team/app.git/info/refs service=git-upload-pack 443 - 198.51.100.13 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 10:02:01 10.0.0.1 POST /team/app.git/git-upload-pack - 443 - 198.51.100.13 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 10:02:02 10.0.0.1 GET /team/app.git/info/refs service=git-upload-pack 443 - 198.51.100.13 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 10:02:03 10.0.0.1 POST /team/app.git/git-upload-pack - 443 - 198.51.100.13 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 10:03:00 10.0.0.1 GET /old/site.git/info/refs service=git-upload-pack 443 - 198.51.100.14 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 10:03:01 10.0.0.1 GET /old/site.git/HEAD - 443 - 198.51.100.14 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 10:09:00 10.0.0.1 GET /old/site.git/info/refs service=git-upload-pack 443 - 198.51.100.14 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 10:09:01 10.0.0.1 GET /old/site.git/HEAD - 443 - 198.51.100.14 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 10:04:00 10.0.0.1 GET / - 443 - 198.51.100.15 Kestrel/1.0+(Hypefactors;++https://hypefactors.example/kestrel) - 200 0 0 5')
+          Set-Content "$my\quiet160.log" @(
+            '2026-12-20 14:14:21.100 UTC [4242] app@app LOG:  statement: SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = ''BASE TABLE'' AND table_schema NOT IN (''pg_catalog'',''information_schema'') LIMIT 4000',
+            '2026-12-20 14:14:21.100 UTC [4242] app@app LOG:  statement: SELECT table_name FROM information_schema.tables WHERE table_schema = ''public''',
+            '2026-12-20T14:13:57.100000Z	   12 Query	SELECT * FROM `shop`.`payments` LIMIT 25')
+          Set-Content "$rd\monitor160.log" @(
+            '1787410800.000000 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*config*" "COUNT" "200"',
+            '1787410800.000001 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*oauth*" "COUNT" "200"',
+            '1787410800.000002 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*stripe*" "COUNT" "200"',
+            '1787410800.000003 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*aws*" "COUNT" "200"',
+            '1787410800.000004 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*env*" "COUNT" "200"',
+            '1787410800.000005 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*pass*" "COUNT" "200"',
+            '1787410800.000006 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*key*" "COUNT" "200"',
+            '1787410800.000007 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*token*" "COUNT" "200"',
+            '1787410800.000008 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*secret*" "COUNT" "200"',
+            '1787410800.000000 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*secret*" "COUNT" "200"',
+            '1787410800.000001 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*token*" "COUNT" "200"',
+            '1787410800.000002 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*key*" "COUNT" "200"',
+            '1787410800.000003 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*pass*" "COUNT" "200"',
+            '1787410800.000004 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*env*" "COUNT" "200"',
+            '1787410800.000005 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*aws*" "COUNT" "200"',
+            '1787410800.000006 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*stripe*" "COUNT" "200"',
+            '1787410800.000007 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*oauth*" "COUNT" "200"')
+          Remove-Item (Join-Path $env:TEMP "arm_linux_sign") -ErrorAction SilentlyContinue
+          $quiet = @($env:QUIET_160 -split "`n" | Where-Object { $_ -and $_ -ne "Its file number is" }) + "Its file number is 5"
+          foreach ($ps in "powershell", "pwsh") {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $wrap
+            if (-not ($out -match "^== Summary ==$")) { Write-Host "The scan did not finish under $ps."; exit 1 }
+            $bad = @($quiet | Where-Object { $out -match [Regex]::Escape($_) })
+            if ($bad.Count) { Write-Host "Found on ordinary traffic under ${ps}: $($bad -join ' | ')"; exit 1 }
+          }
+          Add-Content $log @(
+            '2026-12-22 20:34:07 10.0.0.1 GET /standin160/.env - 443 - 192.0.2.120 Mozilla/5.0+(compatible;+PostureV3/1.0) - 200 0 0 5',
+            '2026-12-22 20:34:08 10.0.0.1 GET /standin160/.git/config - 443 - 192.0.2.121 Mozilla/5.0+(compatible;+PostureV3/1.0) - 404 0 0 5',
+            '2026-12-22 20:41:18 10.0.0.1 GET /v2/ - 443 - 192.0.2.122 Mozilla/5.0+(X11;+Linux+x86_64)+ArchiveResearch/1.0 - 401 0 0 5',
+            '2026-12-22 20:42:00 10.0.0.1 GET /standin160/config.js - 443 - 192.0.2.123 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36+Kestrel/1.0 - 404 0 0 5',
+            '2026-12-22 20:48:12 10.0.0.1 GET /team/app.git/info/refs service=git-upload-pack 443 - 192.0.2.124 git/2.47.3 - 401 0 0 5',
+            '2026-12-22 20:48:12 10.0.0.1 GET /team/app.git/info/refs service=git-upload-pack 443 - 192.0.2.124 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 20:48:12 10.0.0.1 GET /team/app.git/HEAD - 443 - 192.0.2.124 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 20:48:13 10.0.0.1 GET /team/app.git/info/refs service=git-upload-pack 443 - 192.0.2.124 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 20:48:14 10.0.0.1 GET /team/app.git/HEAD - 443 - 192.0.2.124 git/2.47.3 - 200 0 0 5',
+            '2026-12-22 20:42:27 10.0.0.1 GET /v2/_catalog - 443 - 192.0.2.125 python-requests/2.34.2 - 200 0 0 5',
+            '2026-12-22 20:42:27 10.0.0.1 GET /v2/ - 443 - 192.0.2.125 python-requests/2.34.2 - 200 0 0 5',
+            '2026-12-22 06:47:56 10.0.0.1 POST /wp-json/batch/v1 - 443 - 192.0.2.126 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64;+rv:148.0)+Gecko/20100101+Firefox/148.0 - 207 0 0 5',
+            '2026-12-22 06:47:57 10.0.0.1 POST / rest_route=/batch/v1 443 - 192.0.2.126 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64;+rv:148.0)+Gecko/20100101+Firefox/148.0 - 404 0 0 5',
+            '2026-12-22 08:36:02 10.0.0.1 GET /wp-json/tec/v1/events orderby=event_date&order=ASC%2C(SELECT%201) 443 - 192.0.2.127 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 400 0 0 5',
+            '2026-12-22 08:36:01 10.0.0.1 GET /wp-content/plugins/the-events-calendar/readme.txt - 443 - 192.0.2.127 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 200 0 0 5',
+            '2026-12-22 08:36:01 10.0.0.1 GET /wp-content/plugins/kirki/readme.txt - 443 - 192.0.2.127 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 200 0 0 5',
+            '2026-12-22 19:32:28 10.0.0.1 GET /wp-content/plugins/kirki/readme.txt - 443 - 192.0.2.128 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 404 0 0 5',
+            '2026-12-22 22:34:39 10.0.0.1 GET /wp-admin/admin-ajax.php action=wmuUploadFiles 443 - 192.0.2.129 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 400 0 0 5',
+            '2026-12-22 22:01:33 10.0.0.1 GET /wp-admin/admin-ajax.php action=sgpb_autosave 443 - 192.0.2.129 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 400 0 0 5',
+            '2026-12-22 22:34:37 10.0.0.1 GET /wp-admin/admin-ajax.php action=ecsload 443 - 192.0.2.129 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 400 0 0 5',
+            '2026-12-22 22:34:38 10.0.0.1 GET /wp-content/uploads/wpr-addons/templates/standin.php - 443 - 192.0.2.129 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 404 0 0 5',
+            '2026-12-22 22:34:38 10.0.0.1 POST /wp-admin/admin-ajax.php action=wpr_addons_upload_file 443 - 192.0.2.129 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 200 0 0 5',
+            '2026-12-22 22:34:38 10.0.0.1 GET /wp-content/uploads/kaswara/fonts/standin.php - 443 - 192.0.2.129 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 404 0 0 5',
+            '2026-12-22 22:34:38 10.0.0.1 POST /wp-admin/admin-ajax.php action=uploadFontIcon 443 - 192.0.2.129 Mozilla/5.0+(X11;+Linux+x86_64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/134.0.0.0+Safari/537.36 - 404 0 0 5',
+            '2026-12-22 13:41:49 10.0.0.1 GET /irj/standin.jsp c=echo+STANDIN 443 - 192.0.2.130 Mozilla/5.0 - 404 0 0 5')
+          Set-Content "$my\list160.log" @(
+            '2026-12-20 14:14:21.100 UTC [4242] app@app LOG:  statement: SET default_transaction_read_only TO ''on''',
+            '2026-12-20 14:14:21.100 UTC [4242] app@app LOG:  statement: SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = ''BASE TABLE'' AND table_schema NOT IN (''pg_catalog'',''information_schema'') LIMIT 400')
+          Set-Content "$my\rows160.log" @(
+            '2026-12-20T14:13:57.100000Z	   12 Query	SET SESSION TRANSACTION READ ONLY',
+            '2026-12-20T14:13:57.100000Z	   12 Query	SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema NOT IN (''information_schema'',''mysql'',''performance_schema'',''sys'') LIMIT 400',
+            '2026-12-20T14:13:57.100000Z	   12 Query	SELECT * FROM `standin`.`api_keys` LIMIT 25',
+            '2026-12-20T14:13:57.100000Z	   12 Query	SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.tables WHERE TABLE_TYPE=''BASE TABLE'' AND TABLE_SCHEMA NOT IN (''information_schema'',''mysql'',''performance_schema'',''sys'') LIMIT 150',
+            '2026-12-20T14:13:57.100000Z	   12 Query	SELECT * FROM `standin`.`payments` LIMIT 15',
+            '2026-12-20T14:13:57.100000Z	   12 Query	SELECT * FROM `standin`.`api_keys` LIMIT 15')
+          Add-Content "$rd\monitor160.log" @(
+            '1787410800.000000 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*secret*" "COUNT" "200"',
+            '1787410800.000001 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*token*" "COUNT" "200"',
+            '1787410800.000002 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*key*" "COUNT" "200"',
+            '1787410800.000003 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*pass*" "COUNT" "200"',
+            '1787410800.000004 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*env*" "COUNT" "200"',
+            '1787410800.000005 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*aws*" "COUNT" "200"',
+            '1787410800.000006 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*stripe*" "COUNT" "200"',
+            '1787410800.000007 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*oauth*" "COUNT" "200"',
+            '1787410800.000008 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*config*" "COUNT" "200"')
+          $b = New-Object byte[] 1029; (New-Object Random 7).NextBytes($b); $b[1024] = 0; $b[1025] = 0; $b[1026] = 0; $b[1027] = 0x40; $b[1028] = 5
+          [IO.File]::WriteAllBytes((Join-Path $env:TEMP "arm_linux_sign"), $b)
+          foreach ($n in "arm", "unpacked", "dog") { Set-Content (Join-Path $env:TEMP "zz-standin-160-$n") "stand-in, not malware" }
+          foreach ($ps in "powershell", "pwsh") {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $wrap
+            $out | Where-Object { $_ -match "ARM build|carry the name|asked this|list all tables|nine SCAN|CVE-20(20|21|23|26)|SAP-web" }
+            $miss = @($env:NEW_CHECKS_160 -split "`n" | Where-Object { $_ } | Where-Object { -not ($out -match [Regex]::Escape($_)) })
+            if ($miss.Count) { Write-Host "Missing under ${ps}: $($miss -join ' | ')"; exit 1 }
+            # up to 1.5.6 a P2PInfect signature file spoiled every link printed after it
+            $spoiled = @($out | Where-Object { $_ -cmatch "(Our page|Paper): (?!https://)" })
+            if ($spoiled.Count) { Write-Host "A link without its address under ${ps}: $($spoiled[0])"; exit 1 }
+          }
+          exit 0
   checksums:
     runs-on: ubuntu-latest
     steps:
@@ -568,7 +752,7 @@ jobs:
       - name: Clean machine, no 1.4.0 finding
         run: |
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
-          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" "$NEW_CHECKS_153" "$NEW_CHECKS_154" "$NEW_CHECKS_155" "$NEW_CHECKS_155_LINUX" "$NEW_CHECKS_156" "$NEW_CHECKS_156_LINUX" | while IFS= read -r n; do
+          printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" "$NEW_CHECKS_153" "$NEW_CHECKS_154" "$NEW_CHECKS_155" "$NEW_CHECKS_155_LINUX" "$NEW_CHECKS_156" "$NEW_CHECKS_156_LINUX" "$QUIET_160" | while IFS= read -r n; do
             [ -n "$n" ] || continue
             [ "$n" = "WARN  Process" ] && continue   # too general for a clean-machine check; the planted run needs it
             printf '%s' "$out" | grep -q -F -- "$n" && { echo "Found on a clean machine: $n"; exit 1; }
@@ -872,6 +1056,160 @@ jobs:
           check "$out" sh
           if [ "$(uname)" = Linux ]; then
             out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off --no-report)"
+            check "$out" busybox
+          fi
+      - name: 1.6.0 checks fire, and ordinary traffic stays quiet
+        run: |
+          # Ordinary traffic first: the block editor, a calendar sorted by date, style sheets in the plugins' folders, Docker and git
+          # clients, another Kestrel, programs that list tables, and Redis searches that are not the nine in order. None may count.
+          # Then harmless stand-ins: log lines with documentation addresses, made-up table names, text files whose hash a stand-in
+          # sha256sum reports as P2PInfect's ARM build, and on Linux copies of bash started and deleted. Nothing malicious runs.
+          T="$RUNNER_TEMP/h160"; mkdir -p "$T" off160
+          grep -v -E "^sha256.(37b0ca119174346e|5b1941a9abb5be6e|8570a01c3b865255)" off/indicators.tsv > off160/indicators.tsv; cp off/addresses.txt off160/
+          sudo mkdir -p /var/log/nginx /var/log/mysql /var/log/postgresql /var/log/redis
+          sudo tee /var/log/nginx/access160.log >/dev/null <<'EOF'
+          198.51.100.10 - - [22/Dec/2026:10:00:00 +0000] "POST /wp-json/batch/v1?_locale=user HTTP/1.1" 207 10 "https://shop.example/wp-admin/site-editor.php" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+          198.51.100.10 - - [22/Dec/2026:10:00:01 +0000] "GET /wp-json/tec/v1/events?orderby=event_date&order=ASC HTTP/1.1" 200 10 "https://shop.example/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+          198.51.100.10 - - [22/Dec/2026:10:00:02 +0000] "GET /wp-content/uploads/wpr-addons/templates/header.css HTTP/1.1" 200 10 "https://shop.example/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+          198.51.100.10 - - [22/Dec/2026:10:00:03 +0000] "GET /wp-content/uploads/kaswara/fonts_icon/set/style.css HTTP/1.1" 200 10 "https://shop.example/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+          198.51.100.10 - - [22/Dec/2026:10:00:04 +0000] "POST /wp-admin/admin-ajax.php HTTP/1.1" 200 10 "https://shop.example/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+          198.51.100.10 - - [22/Dec/2026:10:00:05 +0000] "GET /wp-admin/admin-ajax.php?action=heartbeat HTTP/1.1" 200 10 "https://shop.example/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+          198.51.100.10 - - [22/Dec/2026:10:00:06 +0000] "GET /irj/portal?c=1 HTTP/1.1" 200 10 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+          198.51.100.11 - - [22/Dec/2026:10:00:07 +0000] "GET /wp-content/plugins/kirki/readme.txt HTTP/1.1" 404 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          198.51.100.11 - - [22/Dec/2026:10:00:08 +0000] "GET /wp-content/plugins/the-events-calendar/readme.txt HTTP/1.1" 404 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          198.51.100.12 - - [22/Dec/2026:10:01:00 +0000] "GET /v2/ HTTP/1.1" 200 10 "-" "docker/27.3.1 go/go1.22.7"
+          198.51.100.12 - - [22/Dec/2026:10:01:01 +0000] "GET /v2/_catalog HTTP/1.1" 200 10 "-" "docker/27.3.1 go/go1.22.7"
+          198.51.100.12 - - [22/Dec/2026:10:01:02 +0000] "GET /v2/ HTTP/1.1" 200 10 "-" "docker/27.3.1 go/go1.22.7"
+          198.51.100.13 - - [22/Dec/2026:10:02:00 +0000] "GET /team/app.git/info/refs?service=git-upload-pack HTTP/1.1" 200 10 "-" "git/2.47.3"
+          198.51.100.13 - - [22/Dec/2026:10:02:01 +0000] "POST /team/app.git/git-upload-pack HTTP/1.1" 200 10 "-" "git/2.47.3"
+          198.51.100.13 - - [22/Dec/2026:10:02:02 +0000] "GET /team/app.git/info/refs?service=git-upload-pack HTTP/1.1" 200 10 "-" "git/2.47.3"
+          198.51.100.13 - - [22/Dec/2026:10:02:03 +0000] "POST /team/app.git/git-upload-pack HTTP/1.1" 200 10 "-" "git/2.47.3"
+          198.51.100.14 - - [22/Dec/2026:10:03:00 +0000] "GET /old/site.git/info/refs?service=git-upload-pack HTTP/1.1" 200 10 "-" "git/2.47.3"
+          198.51.100.14 - - [22/Dec/2026:10:03:01 +0000] "GET /old/site.git/HEAD HTTP/1.1" 200 10 "-" "git/2.47.3"
+          198.51.100.14 - - [22/Dec/2026:10:09:00 +0000] "GET /old/site.git/info/refs?service=git-upload-pack HTTP/1.1" 200 10 "-" "git/2.47.3"
+          198.51.100.14 - - [22/Dec/2026:10:09:01 +0000] "GET /old/site.git/HEAD HTTP/1.1" 200 10 "-" "git/2.47.3"
+          198.51.100.15 - - [22/Dec/2026:10:04:00 +0000] "GET / HTTP/1.1" 200 10 "-" "Kestrel/1.0 (Hypefactors; +https://hypefactors.example/kestrel)"
+          EOF
+          sudo tee /var/log/mysql/quiet160.log >/dev/null <<'EOF'
+          2026-12-20 14:14:21.100 UTC [4242] app@app LOG:  statement: SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema') LIMIT 4000
+          2026-12-20 14:14:21.100 UTC [4242] app@app LOG:  statement: SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
+          2026-12-20T14:13:57.100000Z	   12 Query	SELECT * FROM `shop`.`payments` LIMIT 25
+          EOF
+          sudo tee /var/log/redis/monitor160.log >/dev/null <<'EOF'
+          1787410800.000000 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*config*" "COUNT" "200"
+          1787410800.000001 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*oauth*" "COUNT" "200"
+          1787410800.000002 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*stripe*" "COUNT" "200"
+          1787410800.000003 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*aws*" "COUNT" "200"
+          1787410800.000004 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*env*" "COUNT" "200"
+          1787410800.000005 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*pass*" "COUNT" "200"
+          1787410800.000006 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*key*" "COUNT" "200"
+          1787410800.000007 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*token*" "COUNT" "200"
+          1787410800.000008 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*secret*" "COUNT" "200"
+          1787410800.000000 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*secret*" "COUNT" "200"
+          1787410800.000001 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*token*" "COUNT" "200"
+          1787410800.000002 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*key*" "COUNT" "200"
+          1787410800.000003 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*pass*" "COUNT" "200"
+          1787410800.000004 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*env*" "COUNT" "200"
+          1787410800.000005 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*aws*" "COUNT" "200"
+          1787410800.000006 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*stripe*" "COUNT" "200"
+          1787410800.000007 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*oauth*" "COUNT" "200"
+          EOF
+          cat > "$T/sha256sum" <<'EOF'
+          #!/bin/sh
+          for f in "$@"; do
+            l="$f"; [ -L "$f" ] && l="$(readlink "$f")"
+            case "$l" in
+              *zz-standin-160-arm*) h=37b0ca119174346e118de33441a48be80c6989cf588874fee3f29515a4659967 ;;
+              *zz-standin-160-unpacked*) h=5b1941a9abb5be6ef6ad4463fd1e5b283410e760818f40243087dae88f8c63e6 ;;
+              *zz-standin-160-dog*) h=8570a01c3b86525537653d0c410b1a529c3eb90e8c3cdc388187a52205db9d0f ;;
+              *) h=0000000000000000000000000000000000000000000000000000000000000000 ;;
+            esac
+            echo "$h  $f"
+          done
+          EOF
+          rules() {  # a stand-in iptables that prints these rules; the machine's own rules are not touched
+            { echo '#!/bin/sh'; echo 'cat <<RULES'; printf '%s\n' "$@"; echo RULES; } > "$T/iptables"
+            printf '#!/bin/sh\n' > "$T/nft"; printf '#!/bin/sh\n' > "$T/ip6tables"
+            chmod +x "$T/sha256sum" "$T/iptables" "$T/nft" "$T/ip6tables"
+          }
+          rules "-P INPUT ACCEPT" "-A INPUT -p tcp -m tcp --dport 6379 -j DROP" "-A INPUT -p tcp -m tcp --dport 443 -j ACCEPT" "-A INPUT -p tcp -m tcp --dport 8443 -j ACCEPT"
+          rm -f /tmp/arm_linux_sign /tmp/bash
+          out="$(sudo env PATH="$T:$PATH" sh scanners/acidripp-scan.sh --offline off160 --no-report)"
+          printf '%s\n' "$out" | grep -q -x '== Summary ==' || { echo "The scan did not finish."; exit 1; }
+          printf '%s\n' "$QUIET_160" | while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            # the signature files of the 1.5.2 step are still in /tmp and have numbers 1 and 4
+            [ "$n" = "Its file number is" ] && n="Its file number is 5"
+            printf '%s' "$out" | grep -F -- "$n" && { echo "Found on ordinary traffic: $n"; exit 1; }
+            true
+          done
+          sudo tee -a /var/log/nginx/access160.log >/dev/null <<'EOF'
+          192.0.2.120 - - [22/Dec/2026:20:34:07 +0000] "GET /standin160/.env HTTP/1.1" 200 10 "-" "Mozilla/5.0 (compatible; PostureV3/1.0)"
+          192.0.2.121 - - [22/Dec/2026:20:34:08 +0000] "GET /standin160/.git/config HTTP/1.1" 404 10 "-" "Mozilla/5.0 (compatible; PostureV3/1.0)"
+          192.0.2.122 - - [22/Dec/2026:20:41:18 +0000] "GET /v2/ HTTP/1.1" 401 10 "-" "Mozilla/5.0 (X11; Linux x86_64) ArchiveResearch/1.0"
+          192.0.2.123 - - [22/Dec/2026:20:42:00 +0000] "GET /standin160/config.js HTTP/1.1" 404 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36 Kestrel/1.0"
+          192.0.2.124 - - [22/Dec/2026:20:48:12 +0000] "GET /team/app.git/info/refs?service=git-upload-pack HTTP/1.1" 401 10 "-" "git/2.47.3"
+          192.0.2.124 - - [22/Dec/2026:20:48:12 +0000] "GET /team/app.git/info/refs?service=git-upload-pack HTTP/1.1" 200 10 "-" "git/2.47.3"
+          192.0.2.124 - - [22/Dec/2026:20:48:12 +0000] "GET /team/app.git/HEAD HTTP/1.1" 200 10 "-" "git/2.47.3"
+          192.0.2.124 - - [22/Dec/2026:20:48:13 +0000] "GET /team/app.git/info/refs?service=git-upload-pack HTTP/1.1" 200 10 "-" "git/2.47.3"
+          192.0.2.124 - - [22/Dec/2026:20:48:14 +0000] "GET /team/app.git/HEAD HTTP/1.1" 200 10 "-" "git/2.47.3"
+          192.0.2.125 - - [22/Dec/2026:20:42:27 +0000] "GET /v2/_catalog HTTP/1.1" 200 10 "-" "python-requests/2.34.2"
+          192.0.2.125 - - [22/Dec/2026:20:42:27 +0000] "GET /v2/ HTTP/1.1" 200 10 "-" "python-requests/2.34.2"
+          192.0.2.126 - - [22/Dec/2026:06:47:56 +0000] "POST /wp-json/batch/v1 HTTP/1.1" 207 10 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+          192.0.2.126 - - [22/Dec/2026:06:47:57 +0000] "POST /?rest_route=/batch/v1 HTTP/1.1" 404 10 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+          192.0.2.127 - - [22/Dec/2026:08:36:02 +0000] "GET /wp-json/tec/v1/events?orderby=event_date&order=ASC%2C(SELECT%201) HTTP/1.1" 400 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.127 - - [22/Dec/2026:08:36:01 +0000] "GET /wp-content/plugins/the-events-calendar/readme.txt HTTP/1.1" 200 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.127 - - [22/Dec/2026:08:36:01 +0000] "GET /wp-content/plugins/kirki/readme.txt HTTP/1.1" 200 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.128 - - [22/Dec/2026:19:32:28 +0000] "GET /wp-content/plugins/kirki/readme.txt HTTP/1.1" 404 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.129 - - [22/Dec/2026:22:34:39 +0000] "GET /wp-admin/admin-ajax.php?action=wmuUploadFiles HTTP/1.1" 400 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.129 - - [22/Dec/2026:22:01:33 +0000] "GET /wp-admin/admin-ajax.php?action=sgpb_autosave HTTP/1.1" 400 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.129 - - [22/Dec/2026:22:34:37 +0000] "GET /wp-admin/admin-ajax.php?action=ecsload HTTP/1.1" 400 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.129 - - [22/Dec/2026:22:34:38 +0000] "GET /wp-content/uploads/wpr-addons/templates/standin.php HTTP/1.1" 404 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.129 - - [22/Dec/2026:22:34:38 +0000] "POST /wp-admin/admin-ajax.php?action=wpr_addons_upload_file HTTP/1.1" 200 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.129 - - [22/Dec/2026:22:34:38 +0000] "GET /wp-content/uploads/kaswara/fonts/standin.php HTTP/1.1" 404 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.129 - - [22/Dec/2026:22:34:38 +0000] "POST /wp-admin/admin-ajax.php?action=uploadFontIcon HTTP/1.1" 404 10 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+          192.0.2.130 - - [22/Dec/2026:13:41:49 +0000] "GET /irj/standin.jsp?c=echo+STANDIN HTTP/1.1" 404 10 "-" "Mozilla/5.0"
+          EOF
+          sudo tee /var/log/postgresql/list160.log >/dev/null <<'EOF'
+          2026-12-20 14:14:21.100 UTC [4242] app@app LOG:  statement: SET default_transaction_read_only TO 'on'
+          2026-12-20 14:14:21.100 UTC [4242] app@app LOG:  statement: SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema') LIMIT 400
+          EOF
+          sudo tee /var/log/mysql/rows160.log >/dev/null <<'EOF'
+          2026-12-20T14:13:57.100000Z	   12 Query	SET SESSION TRANSACTION READ ONLY
+          2026-12-20T14:13:57.100000Z	   12 Query	SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema NOT IN ('information_schema','mysql','performance_schema','sys') LIMIT 400
+          2026-12-20T14:13:57.100000Z	   12 Query	SELECT * FROM `standin`.`api_keys` LIMIT 25
+          2026-12-20T14:13:57.100000Z	   12 Query	SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.tables WHERE TABLE_TYPE='BASE TABLE' AND TABLE_SCHEMA NOT IN ('information_schema','mysql','performance_schema','sys') LIMIT 150
+          2026-12-20T14:13:57.100000Z	   12 Query	SELECT * FROM `standin`.`payments` LIMIT 15
+          2026-12-20T14:13:57.100000Z	   12 Query	SELECT * FROM `standin`.`api_keys` LIMIT 15
+          EOF
+          sudo tee -a /var/log/redis/monitor160.log >/dev/null <<'EOF'
+          1787410800.000000 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*secret*" "COUNT" "200"
+          1787410800.000001 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*token*" "COUNT" "200"
+          1787410800.000002 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*key*" "COUNT" "200"
+          1787410800.000003 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*pass*" "COUNT" "200"
+          1787410800.000004 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*env*" "COUNT" "200"
+          1787410800.000005 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*aws*" "COUNT" "200"
+          1787410800.000006 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*stripe*" "COUNT" "200"
+          1787410800.000007 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*oauth*" "COUNT" "200"
+          1787410800.000008 [0 192.0.2.131:40000] "SCAN" "0" "MATCH" "*config*" "COUNT" "200"
+          EOF
+          { head -c 1024 /dev/urandom; printf '\000\000\000\100\005'; } > /tmp/arm_linux_sign
+          for n in arm unpacked dog; do printf 'stand-in, not malware\n' > "/tmp/zz-standin-160-$n"; done
+          rules "-P INPUT ACCEPT" "-A INPUT -p tcp -m tcp --dport 6379 -j DROP" "-A INPUT -p tcp -m tcp --dport 6356 -j ACCEPT"
+          need="$NEW_CHECKS_160"
+          if [ "$(uname)" = Linux ]; then
+            mkdir -p /tmp/d160; cp /bin/bash /tmp/bash; cp /bin/bash /tmp/d160/zz-standin-160-dog
+            /tmp/bash -c 'sleep 300; :' &
+            /tmp/d160/zz-standin-160-dog -c 'sleep 300; :' &
+            sleep 1; rm -f /tmp/bash /tmp/d160/zz-standin-160-dog
+            need="$(printf '%s\n%s' "$NEW_CHECKS_160" "$NEW_CHECKS_160_LINUX")"
+          fi
+          check() { printf '%s\n' "$need" | while IFS= read -r n; do [ -n "$n" ] || continue; printf '%s' "$1" | grep -q -F -- "$n" || { echo "Missing ($2): $n"; exit 1; }; done; }
+          out="$(sudo env PATH="$T:$PATH" sh scanners/acidripp-scan.sh --offline off160 --no-report)"
+          printf '%s\n' "$out" | grep -E 'ARM build|carry the name|asked this|list all tables|nine SCAN|already deleted|closes Redis|CVE-20(20|21|23|26)|SAP-web' || true
+          check "$out" sh
+          if [ "$(uname)" = Linux ]; then
+            out="$(sudo env PATH="$T:$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off160 --no-report)"
             check "$out" busybox
           fi
       - name: Report file written
