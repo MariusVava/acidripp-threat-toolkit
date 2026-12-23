@@ -842,7 +842,9 @@ jobs:
             need="$need|has the name of the SOCKS proxy the Docker proxy plant starts"
             docker ps -a --format '{{.Names}}' 2>/dev/null | grep -q -x a4-31845 && need="$need|looks like the proxy plant we recorded"
           fi
-          sleep 2
+          # Python's web server asks for the machine's own name first, which took over 2 seconds on an Intel Mac.
+          i=0; until nc -z 127.0.0.1 31845 2>/dev/null || [ $i -ge 30 ]; do sleep 1; i=$((i + 1)); done
+          sleep 1
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
           printf '%s' "$out" | grep -E 'a4m|31845|proxy plant' || true
           echo "$need" | tr '|' '\n' | while IFS= read -r n; do
