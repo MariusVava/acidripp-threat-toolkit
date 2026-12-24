@@ -72,9 +72,9 @@ powershell -ExecutionPolicy Bypass -File .\acidripp-scan.ps1   # Windows
 | **Captured malware**: SHA-256 of files in temporary folders against every file our decoys captured | yes | yes |
 | **Malware servers**: open connections, scheduled jobs, start-up entries, the hosts file and recent name lookups that mention a server captured malware uses | yes | yes |
 | **Secret files in web folders**: `.env`, `.git/config`, cloud key files and the rest of what attackers ask websites for | yes | yes |
-| **Signs of the families in our malware papers**: the files, processes, start-up entries, hiding libraries, renamed tools and firewall rules of Panchan, P2PInfect, spider, Hajime, Hide and Seek, cozykoala, the jkl bot, ezo, Hagaseca, the Raspberry Pi worm and the others, and the WordPress and Docker plants | yes | partly |
+| **Signs of the families in our malware papers**: the files, processes, start-up entries, hiding libraries, renamed tools and firewall rules of Panchan, P2PInfect, spider, Hajime, Hide and Seek, cozykoala, KATARU, the jkl bot, ezo, Hagaseca, the Raspberry Pi worm and the others, and the WordPress and Docker plants | yes | partly |
 | **Your logs**: successful sign-ins from addresses that attacked us, secret files your web server handed out and to how many addresses, exploit attempts and how your server answered, marks of ARTEX and other AI agents, and the web, git, registry and database steps of the cloud secret harvester | yes | yes |
-| **Network sensor, firewall and DNS server logs** kept on the machine (Suricata, Zeek, Snort, dnsmasq, Pi-hole, BIND, the Windows firewall and DNS server): devices behind it that ask for the names or reach the servers of cozykoala and Hagaseca, and the camera attack of 23 December | yes | partly |
+| **Network sensor, firewall and DNS server logs** kept on the machine (Suricata, Zeek, Snort, dnsmasq, Pi-hole, BIND, the Windows firewall and DNS server): devices behind it that ask for the names or reach the servers of cozykoala, KATARU and Hagaseca, and the camera attack of 23 December | yes | partly |
 
 Results are marked **ok** (checked, nothing found), **LOOK** (not wrong in itself, but what attackers look for), **WARN** (act on it) or **skip** (needs administrator rights or a missing tool).
 

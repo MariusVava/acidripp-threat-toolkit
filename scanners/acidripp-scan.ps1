@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.6.1"
+$Version = "1.7.0"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -274,6 +274,15 @@ $CozyBuild = @{
   "10d8eee3ed7df319fb744b8d09200693a397456e19ebf9582ca5901f560075a5" = "the cozykoala bot's download script tftp.sh"
   "dec90188c022f8be762d1019613d9c1bf25beba5583e8ad1699aad59f763add2" = "the cozykoala bot's download script ftpget.sh"
 }
+# 1.7.0: what the script d.sh puts on a video recorder: the cozykoala bot's build for recorders and the KATARU bot (24 December).
+$Kataru = "$Base/en/research/malware-analysis/kataru-akataru-ddos-bot/"
+$RecBuild = @{
+  "7d52f2f68433fedfec87e5e9218f6552208670023cd271fecfb133e28607b46d" = "the cozykoala bot, build for video recorders, ARM v7"
+  "2fbb2b2cf095671550d297df8706bc312060aed28587a8d9bdbad6fb1f893305" = "the cozykoala bot, build for video recorders, ARM v5"
+  "1f61637b3c26d17717bb30997a8cba034185aac4b6749fbb3c68ef3d08e2374c" = "the KATARU bot (akataru generation), ARM v7"
+  "0d7279b2f8dbcba36d6ecb386706db814ee947b9c31350f0c237049f313095f0" = "the KATARU bot (akataru generation), ARM v5"
+  "21458515465fa1203bc6f5ae70ca1c4d5072ff509ba6bcf4426e71886f59b037" = "the script d.sh that starts the cozykoala and KATARU bots on a video recorder"
+}
 if ($Hashes.Count -eq 0) { Info "The list has no malware hashes of our own at the moment." }
 if ($ThirdParty.Count -gt 0) {
   $bad = New-Object System.Collections.Generic.HashSet[string]
@@ -281,6 +290,7 @@ if ($ThirdParty.Count -gt 0) {
   foreach ($k in $ThirdParty.Keys) { [void]$bad.Add($k) }
   foreach ($k in $P2PArm.Keys) { [void]$bad.Add($k) }
   foreach ($k in $CozyBuild.Keys) { [void]$bad.Add($k) }
+  foreach ($k in $RecBuild.Keys) { [void]$bad.Add($k) }
   $dirs = @($env:TEMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, (Join-Path $env:USERPROFILE "Downloads")) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
   $files = @(foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force | Where-Object { $_.Length -lt 20MB } | Select-Object -First 1000 })
   $hits = 0; $done = 0
@@ -294,6 +304,10 @@ if ($ThirdParty.Count -gt 0) {
       if ($P2PArm.ContainsKey($h.ToLower())) {
         Warn "$($f.FullName) is $($P2PArm[$h.ToLower()]) (SHA-256 $($h.ToLower()))."
         More "It runs on ARM Linux, not on Windows; P2PInfect's Windows build stores it to hand it to other machines. Section 7 looks for its other signs. Paper: $Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
+      }
+      elseif ($RecBuild.ContainsKey($h.ToLower())) {
+        Warn "$($f.FullName) is $($RecBuild[$h.ToLower()]) (SHA-256 $($h.ToLower()))."
+        More "It runs on video recorders and other Linux devices, not on Windows: somebody or something stored it here. Papers: $Cozy and $Kataru"
       }
       elseif ($CozyBuild.ContainsKey($h.ToLower())) {
         Warn "$($f.FullName) is $($CozyBuild[$h.ToLower()]) (SHA-256 $($h.ToLower()))."
@@ -317,7 +331,7 @@ $Named = @{
   "yummycandybar.st" = "the name the cozykoala bot's December build asks for its control servers, with a new random label in front each time"
   "rudolphrescueshop.st" = "the name the cozykoala bot's December build asks for the server that collects guessed passwords and hands out the bot"
   "193.160.32.188" = "a control server of the cozykoala bot (it answered as one on 24 December, on port 8388)"
-  "103.149.87.59" = "a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)"
+  "103.149.87.59" = "a control server of the cozykoala bot (it has given a stand-in of ours orders)"
   "103.146.123.215" = "a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)"
   "195.85.115.115" = "a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)"
   "103.153.68.126" = "the cozykoala bot's download server (HTTP, TFTP and FTP); it also receives the passwords the bots guess"
@@ -325,6 +339,23 @@ $Named = @{
   "82.147.84.96" = "the Hagaseca worm's control server until 23 December (test.hagaseca.com, port 443)"
   "test.hagaseca.com" = "the name of the Hagaseca worm's control server"
   "185.81.115.158" = "the server whose NFS share a camera attack of 23 December mounts to run a script from it"
+  "cottoncandybox.ch" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
+  "woofwoofimapuppy.st" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
+  "catmeowcat.st" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
+  "dogwofwof.st" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
+  "ihatecats.ch" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
+  "ihatekitty.com" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
+  "makka.ax" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
+  "162.248.101.86" = "a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)"
+  "162.248.101.93" = "a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)"
+  "162.248.101.136" = "a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)"
+  "107.150.98.56" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)"
+  "drisneycdn.com" = "the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name"
+  "72.56.52.9" = "the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69)"
+  "151.244.111.16" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
+  "31.57.225.121" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
+  "38.134.148.245" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
+  "82.27.100.199" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
 }
 if ($Control.Count + $Named.Count -eq 0) { Info "The list has no malware servers at the moment." }
 else {
@@ -1086,10 +1117,13 @@ foreach ($f in @(Get-ChildItem -Path "C:\Program Files\Redis\*", "C:\Program Fil
 # write a log only when that is turned on.
 $dnsLog = if (Test-Path -Path "HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters") { (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters").LogFilePath } else { $null }
 $czName = '(yummycandybar|rudolphrescueshop|cozykoala)(\.|\(2\))st([^a-z0-9]|$)'
+# 1.7.0: the seven names of the build for video recorders, and KATARU's one name, which it asks without a label in front.
+$czRec = '(cottoncandybox(\.|\(2\))ch|woofwoofimapuppy(\.|\(2\))st|catmeowcat(\.|\(2\))st|dogwofwof(\.|\(2\))st|ihatecats(\.|\(2\))ch|ihatekitty(\.|\(3\))com|makka(\.|\(2\))ax)([^a-z0-9-]|$)'
+$ktName = '(^|[^a-z0-9-])drisneycdn(\.|\(3\))com([^a-z0-9-]|$)'
 $camRx = 'mount +-[^"]{0,80}185\.81\.115\.158:|umount +-f +b *;.{0,40}mount +-'
 $rotHassh = "f02b0c4629050efa53687c1acd216b58"
 $namedIps = @($Named.Keys | Where-Object { $_ -notmatch "[a-z]" } | Sort-Object)
-$first = "yummycandybar|rudolphrescueshop|cozykoala|/dlr\.|umount +-f +b|$rotHassh|" + (($namedIps | ForEach-Object { [Regex]::Escape($_) }) -join "|")
+$first = "yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|umount +-f +b|$rotHassh|" + (($namedIps | ForEach-Object { [Regex]::Escape($_) }) -join "|")
 foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\Suricata\eve.json", "C:\Suricata\log\eve.json", (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log"), (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log.old"), (Join-Path $env:windir "System32\dns\dns.log"), $dnsLog | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique)) {
   $DbRead++
   $lines = @(Select-String -LiteralPath $log -Pattern $first | ForEach-Object { $_.Line })
@@ -1100,6 +1134,17 @@ foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\S
     Warn "$log has $($czl.Count) lines in which a device asks for a name under yummycandybar.st, rudolphrescueshop.st or cozykoala.st: the cozykoala bot finds its servers this way, with a new random label in front each time."
     More "The device that asked (its address is on the same lines) is probably infected. Block the whole domains, not single names; turn Telnet off on the device and restart it. Paper: $Cozy"
   } elseif ($cz.Count -gt 0) { Look "$log names yummycandybar.st, rudolphrescueshop.st or cozykoala.st in $($cz.Count) lines, without a label in front. The cozykoala bot always puts one there, so this can be a person or a block list." }
+  $cr = @($lines | Where-Object { $_ -match "(^|[^a-z0-9-])$czRec" })
+  $crl = @($cr | Where-Object { $_ -match "[a-z0-9-](\.|\([0-9]+\))$czRec" })
+  if ($crl.Count -gt 0) {
+    Warn "$log has $($crl.Count) lines in which a device asks for one of the seven names of the cozykoala build for video recorders (cottoncandybox.ch, woofwoofimapuppy.st, catmeowcat.st, dogwofwof.st, ihatecats.ch, ihatekitty.com, makka.ax), with a random label in front."
+    More "The device that asked (its address is on the same lines) is probably an infected video recorder. Block the whole domains, close TCP port 34567 to the internet and restart the device. Paper: $Cozy"
+  } elseif ($cr.Count -gt 0) { Look "$log names one of the seven names of the cozykoala build for video recorders in $($cr.Count) lines, without a label in front. The bot always puts one there, so this can be a person or a block list." }
+  $kt = @($lines | Where-Object { $_ -match $ktName })
+  if ($kt.Count -gt 0) {
+    Warn "$log has $($kt.Count) lines in which a device asks for drisneycdn.com, the name the KATARU bot finds its control server by."
+    More "Blocking the name in your DNS server is not enough: the bot then asks public DNS servers, also over encrypted DNS, and at last calls 72.56.52.9. Block the addresses too. Paper: $Kataru"
+  }
   foreach ($ip in $namedIps) {
     $e = [Regex]::Escape($ip)
     $n = @($lines | Where-Object {

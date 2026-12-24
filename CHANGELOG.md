@@ -1,5 +1,19 @@
 # Changes
 
+## 1.7.0 - 24 December 2026
+- Attacks on video recorders on TCP port 34567 lead to a file share at 185.81.115.158. A script there, `d.sh`, starts two bots at once: a build of the cozykoala bot made for recorders, and KATARU, a DDoS bot Nozomi Networks described on 9 September 2026, here in a newer generation that calls itself `akataru`. Papers: https://cybersecurity.acidripp.com/en/research/mirai-cozykoala-botnet/ and https://cybersecurity.acidripp.com/en/research/malware-analysis/kataru-akataru-ddos-bot/ . Both scanners now know:
+  - the SHA-256 of `d.sh` and of the four programs (each bot for ARM v5 and ARM v7), by name;
+  - the seven control names of the recorder build, `cottoncandybox.ch`, `woofwoofimapuppy.st`, `catmeowcat.st`, `dogwofwof.st`, `ihatecats.ch`, `ihatekitty.com` and `makka.ax`, with any label in front: in the hosts file, start-up entries, recent lookups (Windows) and in the logs of network sensors and DNS servers. Without a label they are worth a look only. Block the whole domains;
+  - its control servers 107.150.98.56, which gave a stand-in of ours orders, and 162.248.101.86, 162.248.101.93 and 162.248.101.136, which its DNS record names and which we have not seen answer;
+  - KATARU's name `drisneycdn.com`, its fixed server 72.56.52.9 and the four addresses the name led to on 24 December (151.244.111.16, 31.57.225.121, 38.134.148.245, 82.27.100.199). Blocking the name alone does not stop this bot: it falls back to public and encrypted DNS and then to the fixed address.
+- The shell scanner also finds what the two bots leave on a device:
+  - the files `/var/fff`, `/var/fff2` (cozykoala), `/var/fff42` and `/var/fff44` (KATARU), also by hash, and a program running from the last two;
+  - `.rdiag` and `.akataru-dead`, which KATARU writes, and an abstract UNIX socket named `systemd/notify-` and 16 hex digits, which it uses so that only one copy runs (worth a look);
+  - a program started with the single word `xiongmai`, only together with a second sign, as for `telnet` since 1.6.1. TCP port 34942 is a warning when the program that holds it was started with that word: the recorder build keeps the same port;
+  - KATARU's download command for routers, in shell histories.
+- 103.149.87.59 is no longer described as not seen answering: it has given a stand-in of ours orders.
+- Tests: look-alikes first (names that only begin or end like the real ones, an inbound scan from a named server, a neighbouring address, text files called `fff` and `fff3`, a script called `xiongmai`, blocking lines in the hosts file), which must stay quiet, then harmless stand-ins, which must all be found. On Linux with sh and busybox, on macOS, and on Windows under Windows PowerShell 5.1 and PowerShell 7.
+
 ## 1.6.1 - 24 December 2026
 - The cozykoala bot, a Mirai variant, came back on 22 December with a new build. Paper: https://cybersecurity.acidripp.com/en/research/mirai-cozykoala-botnet/ . Both scanners now know:
   - the SHA-256 of its four bots (ARM v5, ARM v7, MIPS in both byte orders) and of its download scripts `tftp.sh` and `ftpget.sh`, by name;

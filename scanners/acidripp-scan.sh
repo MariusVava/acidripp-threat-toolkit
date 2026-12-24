@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.6.1"
+VERSION="1.7.0"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -364,9 +364,19 @@ dea6ea54f93fc253cf4eae6c18e9b212a1884bfc905ac48e1b1b8d2db11dfefa	the cozykoala b
 dec90188c022f8be762d1019613d9c1bf25beba5583e8ad1699aad59f763add2	the cozykoala bot's download script ftpget.sh
 EOF
 cozybuild() { awk -F '\t' -v h="$1" '$1 == h {print $2; exit}' "$WORK/cozybuild"; }
+# 1.7.0: what the script d.sh puts on a video recorder: the cozykoala bot's build for recorders and the KATARU bot (24 December).
+KATARU="$BASE/en/research/malware-analysis/kataru-akataru-ddos-bot/"
+cat > "$WORK/recbuild" <<'EOF'
+7d52f2f68433fedfec87e5e9218f6552208670023cd271fecfb133e28607b46d	the cozykoala bot, build for video recorders, ARM v7
+2fbb2b2cf095671550d297df8706bc312060aed28587a8d9bdbad6fb1f893305	the cozykoala bot, build for video recorders, ARM v5
+1f61637b3c26d17717bb30997a8cba034185aac4b6749fbb3c68ef3d08e2374c	the KATARU bot (akataru generation), ARM v7
+0d7279b2f8dbcba36d6ecb386706db814ee947b9c31350f0c237049f313095f0	the KATARU bot (akataru generation), ARM v5
+21458515465fa1203bc6f5ae70ca1c4d5072ff509ba6bcf4426e71886f59b037	the script d.sh that starts the cozykoala and KATARU bots on a video recorder
+EOF
+recbuild() { awk -F '\t' -v h="$1" '$1 == h {print $2; exit}' "$WORK/recbuild"; }
 if [ -z "$HASHER" ]; then skip "Neither sha256sum, shasum nor openssl is installed, so files could not be compared."
 else
-  { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty" "$WORK/p2parm" "$WORK/cozybuild"; } > "$WORK/hashlist"
+  { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty" "$WORK/p2parm" "$WORK/cozybuild" "$WORK/recbuild"; } > "$WORK/hashlist"
   : > "$WORK/files"
   for d in /tmp /var/tmp /dev/shm /mnt /run/user /data/local/tmp; do
     # "$d/": on macOS /tmp is a link to /private/tmp, and find does not enter a link named on its command line
@@ -376,13 +386,17 @@ else
   for d in /dev /usr/bin /usr/sbin /bin /sbin /var/run; do
     for f in "$d/.sp" "$d"/.s[0-9]*; do [ -f "$f" ] && echo "$f" >> "$WORK/files"; done
   done
+  for f in /var/fff /var/fff2 /var/fff42 /var/fff44 /var/b/d.sh; do [ -f "$f" ] && echo "$f" >> "$WORK/files"; done   # where d.sh puts its bots
   sort -u "$WORK/files" > "$WORK/files.u"
   : > "$WORK/hashed"
   while IFS= read -r f; do $HASHER "$f" 2>/dev/null | sed 's/ \*/  /' >> "$WORK/hashed"; done < "$WORK/files.u"
   if grep -F -f "$WORK/hashlist" "$WORK/hashed" > "$WORK/hashhits" 2>/dev/null && [ -s "$WORK/hashhits" ]; then
     while read -r h f; do
-      arm="$(p2parm "$h")"; cozy="$(cozybuild "$h")"
-      if [ -n "$cozy" ]; then
+      arm="$(p2parm "$h")"; cozy="$(cozybuild "$h")"; rec="$(recbuild "$h")"
+      if [ -n "$rec" ]; then
+        warn "$f is $rec (SHA-256 $h)."
+        more "It comes from attacks on video recorders on TCP port 34567. Neither bot survives a restart: close that port to the internet first, then restart the device and delete the file. Papers: $COZY and $KATARU"
+      elif [ -n "$cozy" ]; then
         warn "$f is $cozy (SHA-256 $h)."
         more "It got in with a guessed Telnet password and does not survive a restart: turn Telnet off or change the password first, then restart the device. Paper: $COZY"
       elif [ -n "$arm" ]; then
@@ -399,7 +413,7 @@ else
     ok "$(count "$WORK/hashed") files compared with $(count "$WORK/hashes") captured malware files and $(count "$WORK/thirdparty") reported by another researcher: no match."
     more "P2PInfect writes its port and a new password into each watchdog it drops (our reading for the ARM build), so no hash list can rule that program out."
   fi
-  more "Checked: /tmp, /var/tmp, /dev/shm, /mnt and similar folders, three levels deep, files under 20 MB that this account can read, and the spider bot's hidden file names."
+  more "Checked: /tmp, /var/tmp, /dev/shm, /mnt and similar folders, three levels deep, files under 20 MB that this account can read, the spider bot's hidden file names, and the four files the script d.sh puts in /var."
 fi
 
 # ---- 5. malware servers ------------------------------------------------------------------------------
@@ -417,7 +431,7 @@ cat > "$WORK/named" <<'EOF'
 yummycandybar.st	the name the cozykoala bot's December build asks for its control servers, with a new random label in front each time
 rudolphrescueshop.st	the name the cozykoala bot's December build asks for the server that collects guessed passwords and hands out the bot
 193.160.32.188	a control server of the cozykoala bot (it answered as one on 24 December, on port 8388)
-103.149.87.59	a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)
+103.149.87.59	a control server of the cozykoala bot (it has given a stand-in of ours orders)
 103.146.123.215	a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)
 195.85.115.115	a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)
 103.153.68.126	the cozykoala bot's download server (HTTP, TFTP and FTP); it also receives the passwords the bots guess
@@ -425,6 +439,23 @@ rudolphrescueshop.st	the name the cozykoala bot's December build asks for the se
 82.147.84.96	the Hagaseca worm's control server until 23 December (test.hagaseca.com, port 443)
 test.hagaseca.com	the name of the Hagaseca worm's control server
 185.81.115.158	the server whose NFS share a camera attack of 23 December mounts to run a script from it
+cottoncandybox.ch	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
+woofwoofimapuppy.st	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
+catmeowcat.st	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
+dogwofwof.st	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
+ihatecats.ch	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
+ihatekitty.com	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
+makka.ax	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
+162.248.101.86	a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)
+162.248.101.93	a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)
+162.248.101.136	a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)
+107.150.98.56	a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)
+drisneycdn.com	the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name
+72.56.52.9	the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69)
+151.244.111.16	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
+31.57.225.121	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
+38.134.148.245	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
+82.27.100.199	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
 EOF
 namednote() { awk -F '\t' -v k="$1" '$1 == k {print $2; exit}' "$WORK/named"; }   # server -> what it is, or nothing
 { awk -F '\t' '{ v = $3; if ($2 == "ip:port") sub(/:[0-9]+$/, "", v); if ($2 == "url") { sub(/^[a-z]+:\/\//, "", v); sub(/[\/:].*$/, "", v) } print v }' "$WORK/control"
@@ -611,6 +642,8 @@ huawei	Mozi (Huawei router exploit)
 .sp	the "spider" bot (its installer saves it as /dev/.sp)
 liblx.so	the DNS-steered bot
 exp.so	the Redis rogue-server attack
+.rdiag	the KATARU bot (why its last update failed, a word a line)
+.akataru-dead	the KATARU bot (written when it is told to quit)
 dumpcap	cozykoala (it renames itself after a network tool)
 XKJDSA	cozykoala (its download script)
 PRTQWE	cozykoala (its download script)
@@ -644,6 +677,13 @@ for d in /etc /usr /boot /home /root; do
     [ -f "$d/$n" ] && famfile "$d/$n" "cozykoala"
   done
 done
+# 1.7.0: the script d.sh copies its four programs to /var under these names, starts them and leaves the files on the disk.
+for n in fff fff2; do [ -f "/var/$n" ] && famfile "/var/$n" "the cozykoala bot's build for video recorders"; done
+for n in fff42 fff44; do [ -f "/var/$n" ] && famfile "/var/$n" "the KATARU bot"; done
+[ -f /.akataru-dead ] && famfile /.akataru-dead "the KATARU bot (written when it is told to quit)"
+if [ -f /var/fff ] || [ -f /var/fff2 ] || [ -f /var/fff42 ] || [ -f /var/fff44 ]; then
+  more "KATARU can lock its file against deletion: chattr -i -a <file> undoes that. Close TCP port 34567 to the internet, restart the device, then delete the files. Papers: $COZY and $KATARU"
+fi
 # Its download scripts fetch one bot per processor and start each with the word telnet. A script of that name alone says little,
 # so both lines must be there.
 for d in /tmp /var/tmp /dev/shm /dev /mnt /var/run /var /etc /usr /boot /home /root; do
@@ -851,6 +891,15 @@ if [ -n "$HB" ]; then
   else more "Run the scan with sudo to see which process holds it (or: sudo ss -xap | grep hello_botnet)."; fi
   more "Keep a copy of that program, stop it, then look for the other P2PInfect signs above. On ARM the worm brings no hiding library, so do not expect libs.so.1 or an entry in /etc/ld.so.preload there. Paper: $P2P"
 fi
+# 1.7.0: KATARU keeps one copy running with an abstract UNIX socket named systemd/notify- and 16 hex digits. systemd's own
+# notification socket is a path without such a number; we cannot rule out another program with this name, so it is worth a look.
+KN=""
+if [ -r /proc/net/unix ]; then KN="$(awk '{print $NF}' /proc/net/unix 2>/dev/null | grep -E '^@systemd/notify-[0-9a-f]{16}$' | sort -u | head -n 1)"
+elif have ss; then KN="$(ss -xa 2>/dev/null | grep -oE '@systemd/notify-[0-9a-f]{16}' | head -n 1)"; fi
+if [ -n "$KN" ]; then
+  look "The abstract UNIX socket $KN exists. The KATARU bot takes a name of exactly this form, made to look like systemd's, so that only one copy runs."
+  more "See which program holds it: sudo ss -xap | grep systemd/notify-. A program in /var or a temporary folder is the bot. Paper: $KATARU"
+fi
 # P2PInfect's Windows miner (captured 17 December) is XMRig 6.19.2 rebuilt by its operator. It holds two configurations.
 # The visible one (pool.supportxmr.com:443, wallet P2PWALLET) is never read. 1.5.6: the one it loads is hidden in the file
 # (XOR and base64): pool auto.c3pool.org:19999 without TLS, wallet P2PWALLET2, in the background with no log. Cado
@@ -965,7 +1014,7 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
       echo "W	Process $pid ($comm) carries the setting SPIDER_NAME in its environment: the spider bot's installer starts it as SPIDER_NAME=selfrep /dev/.sp.	$exe" >> "$WORK/procfind"; continue
     fi
     case "$comm" in
-      "["*) echo "W	Process $pid is named '$comm'. Real kernel threads are never named with brackets; ezo, the Perl IRC back door, hides this way.	$exe" >> "$WORK/procfind"; continue ;;
+      "["*) echo "W	Process $pid is named '$comm'. Real kernel threads are never named with brackets; ezo, the Perl IRC back door, hides this way, and so does the process that guards the KATARU bot.	$exe" >> "$WORK/procfind"; continue ;;
     esac
     if [ -z "$(printf '%s' "$comm" | tr -d ' ')" ]; then
       echo "W	Process $pid has a blank name. The Ethereum-name Mirai fork blanks its name this way.	$exe" >> "$WORK/procfind"; continue
@@ -989,17 +1038,22 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
     case "$path" in
       /tmp/.mount_*|/run/current-system/*|/run/wrappers/*|/run/booted-system/*) continue ;;   # AppImage and NixOS: ordinary
     esac
+    # 1.7.0: the script d.sh starts the KATARU bot from here. The bot wipes its own arguments and takes the name of a common service.
+    case "$path" in /var/fff42|/var/fff44)
+      echo "W	Process $pid ($comm) runs $path, where the script d.sh puts the KATARU bot on a video recorder. The bot calls itself docker, nginx, cron or another common service.	$exe" >> "$WORK/procfind"; continue ;; esac
     # 1.6.1: cozykoala starts as "./<file> telnet": exactly one word, which tells its operator how it got in. "man telnet" or
     # "busybox telnet" look the same, so the word counts only with a second sign: the program's folder (next check), its file
     # name, a deleted file outside the system's folders, or the name of a network tool that is not the program's own.
-    tel=0; [ "$(printf '%s' "$cmd" | awk '{print NF ":" $2}')" = "2:telnet" ] && tel=1
+    # 1.7.0: its build for video recorders is started with the word xiongmai instead.
+    tel=0; word=telnet
+    case "$(printf '%s' "$cmd" | awk '{print NF ":" $2}')" in 2:telnet) tel=1 ;; 2:xiongmai) tel=1; word=xiongmai ;; esac
     if [ $tel = 1 ]; then
       tw=""
-      case "${path##*/}" in arm[4-7]|mips|mpsl|mipsel|arc|aarch64|.rrfxd|dlr.arm*|dlr.mips|dlr.mpsl) tw="its file is named ${path##*/}, as the bot's downloads are" ;; esac
+      case "${path##*/}" in arm[4-7]|mips|mpsl|mipsel|arc|aarch64|.rrfxd|dlr.arm*|dlr.mips|dlr.mpsl|fff|fff2) tw="its file is named ${path##*/}, as the bot's downloads are" ;; esac
       case "$path" in /bin/*|/sbin/*|/usr/*|/lib*|/nix/*|/snap/*|/opt/*) ;; *) case "$exe" in *" (deleted)") tw="its file is already deleted" ;; esac ;; esac
       case "$comm" in dumpcap|tcpdump|tshark|wireshark|ettercap|ngrep|tcpflow|strace|ltrace) [ "$comm" = "${path##*/}" ] || tw="it calls itself $comm, but its program is ${path##*/}" ;; esac
       case "$path" in /tmp/*|/var/tmp/*|/dev/*|/mnt/*|/run/*|/var/run/*) ;; *) if [ -n "$tw" ]; then
-        echo "W	Process $pid ($comm) was started with the single word telnet, and $tw: how the cozykoala bot and other Mirai-type bots run.	$exe" >> "$WORK/procfind"; echo "$pid" >> "$WORK/cozypids"; continue; fi ;;
+        echo "W	Process $pid ($comm) was started with the single word $word, and $tw: how the cozykoala bot and other Mirai-type bots run.	$exe" >> "$WORK/procfind"; echo "$pid $word" >> "$WORK/cozypids"; continue; fi ;;
       esac
     fi
     # Panchan runs as 'sshd' from the login folder. The system's own SSH server runs from a system folder.
@@ -1022,11 +1076,11 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
         [ "$exe" = "/tmp/bash (deleted)" ] && why=" It runs from /tmp/bash and that file is already deleted: exactly how P2PInfect runs its watchdog, on x86-64 and on ARM."
         # 1.6.0: a program whose file is gone can still be read through /proc/<pid>/exe (other users' need root).
         if [ -n "$HASHER" ]; then
-          h="$($HASHER "$p/exe" 2>/dev/null | awk '{print $1}')"; arm=""; [ -n "$h" ] && arm="$(p2parm "$h")$(cozybuild "$h")"
+          h="$($HASHER "$p/exe" 2>/dev/null | awk '{print $1}')"; arm=""; [ -n "$h" ] && arm="$(p2parm "$h")$(cozybuild "$h")$(recbuild "$h")"
           if [ -n "$arm" ]; then why="$why The running program is $arm (SHA-256 $h)."
           elif [ -n "$h" ] && awk -F '\t' -v h="$h" '$2 == h {f = 1} END {exit !f}' "$WORK/hashes"; then why="$why The running program is a file our decoys captured from attackers (SHA-256 $h)."; fi
         fi
-        if [ $tel = 1 ]; then why="$why It was started with the single word telnet, as the cozykoala bot and other Mirai-type bots are."; echo "$pid" >> "$WORK/cozypids"; fi
+        if [ $tel = 1 ]; then why="$why It was started with the single word $word, as the cozykoala bot and other Mirai-type bots are."; echo "$pid $word" >> "$WORK/cozypids"; fi
         [ "$path" = /dev/.sp ] && why=" /dev/.sp is where the spider bot's installer saves it."
         echo "W	Process $pid ($comm) runs a program from $path, a folder malware writes to. The families we caught all run from such folders.$why	$exe" >> "$WORK/procfind"; continue ;;
       /memfd:*)
@@ -1128,15 +1182,16 @@ if awk -F '\t' '$1 == 34942' "$WORK/listen" | grep -q .; then
     if [ -n "$CZPID" ]; then
       CZOUT="$(grep -E "$CZPID([^0-9]|\$)" "$WORK/sockets" | awk -v ps="$CZPORTS" '$1 != "LISTEN" && $4 !~ /:34942$/ { p = $5; sub(/^.*:/, "", p); if (index(ps, " " p " ")) print $5 }' | sort -u | head -n 5 | tr '\n' ' ' | sed 's/ $//')"
       [ -z "$CZOUT" ] || CZOUT="a connection on a port the bot uses, $CZOUT"
-      grep -q -x "${CZPID#pid=}" "$WORK/cozypids" && CZOUT="it was started with the single word telnet${CZOUT:+, and it has $CZOUT}"
+      CZWORD="$(awk -v p="${CZPID#pid=}" '$1 == p {print $2; exit}' "$WORK/cozypids")"
+      [ -z "$CZWORD" ] || CZOUT="it was started with the single word $CZWORD${CZOUT:+, and it has $CZOUT}"
     fi
   fi
   if [ -n "$CZOUT" ]; then
     warn "Port 34942 is listening, and the program that holds it (process ${CZPID#pid=}) shows a second sign of the cozykoala bot: $CZOUT."
-    more "The bot listens there so that only one copy runs, and takes orders and reports guessed passwords on a fixed set of ports. Turn Telnet off or change its password, then restart the device. Paper: $COZY"
+    more "The bot listens there so that only one copy runs, and takes orders and reports guessed passwords on a fixed set of ports. Turn Telnet off or change its password, close TCP port 34567 to the internet on a video recorder, then restart the device. Paper: $COZY"
   else
     look "Port 34942 is listening. The cozykoala bot listens on this port so that only one copy runs; any other program can get the number by chance."
-    more "Find the program with ss -ltnp or lsof -iTCP:34942 -sTCP:LISTEN (as administrator). A program started with the word telnet, or one whose file is gone, is the bot. Paper: $COZY"
+    more "Find the program with ss -ltnp or lsof -iTCP:34942 -sTCP:LISTEN (as administrator). A program started with the word telnet or xiongmai, or one whose file is gone, is the bot. Paper: $COZY"
   fi
 fi
 if awk -F '\t' '$1 == 31845' "$WORK/listen" | grep -q .; then
@@ -1692,11 +1747,14 @@ done < "$WORK/netlogs"
 # 1.6.1: what a network sensor, a firewall or a DNS server on this machine recorded about the bot, for any device behind it.
 CAMRX='mount +-[^"]{0,80}185\.81\.115\.158:|umount +-f +b *;.{0,40}mount +-'
 CZNAME='(yummycandybar|rudolphrescueshop|cozykoala)(\.|\(2\))st([^a-z0-9]|$)'
+# 1.7.0: the seven names of the build for video recorders, and KATARU's one name, which it asks without a label in front.
+CZREC='(cottoncandybox(\.|\(2\))ch|woofwoofimapuppy(\.|\(2\))st|catmeowcat(\.|\(2\))st|dogwofwof(\.|\(2\))st|ihatecats(\.|\(2\))ch|ihatekitty(\.|\(3\))com|makka(\.|\(2\))ax)([^a-z0-9-]|$)'
+KTNAME='(^|[^a-z0-9-])drisneycdn(\.|\(3\))com([^a-z0-9-]|$)'
 cat "$WORK/netlogs" "$WORK/syslogs" | sort -u > "$WORK/alllogs"
 while IFS= read -r log; do
   # one pass over the log, which can be large; everything below reads only the lines it left
   f="$WORK/netlines"
-  grep -a -i -E 'yummycandybar|rudolphrescueshop|cozykoala|/dlr\.|umount +-f +b|'"$(awk -F '\t' '$1 !~ /[a-z]/ {gsub(/\./, "[.]", $1); printf "%s%s", s, $1; s = "|"}' "$WORK/named")" "$log" > "$f" 2>/dev/null || continue
+  grep -a -i -E 'yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|umount +-f +b|'"$(awk -F '\t' '$1 !~ /[a-z]/ {gsub(/\./, "[.]", $1); printf "%s%s", s, $1; s = "|"}' "$WORK/named")" "$log" > "$f" 2>/dev/null || continue
   grep -i -E -e "$CZNAME" "$f" 2>/dev/null > "$WORK/czhits"
   if [ -s "$WORK/czhits" ]; then
     N="$(grep -c -i -E -e "[a-z0-9-](\.|\([0-9]+\))$CZNAME" "$WORK/czhits" || true)"
@@ -1706,6 +1764,21 @@ while IFS= read -r log; do
     else
       look "$log names yummycandybar.st, rudolphrescueshop.st or cozykoala.st in $(count "$WORK/czhits") lines, without a label in front. The cozykoala bot always puts one there, so this can be a person or a block list."
     fi
+  fi
+  grep -i -E -e "(^|[^a-z0-9-])$CZREC" "$f" 2>/dev/null > "$WORK/czhits"
+  if [ -s "$WORK/czhits" ]; then
+    N="$(grep -c -i -E -e "[a-z0-9-](\.|\([0-9]+\))$CZREC" "$WORK/czhits" || true)"
+    if [ "${N:-0}" -gt 0 ]; then
+      warn "$log has $N lines in which a device asks for one of the seven names of the cozykoala build for video recorders (cottoncandybox.ch, woofwoofimapuppy.st, catmeowcat.st, dogwofwof.st, ihatecats.ch, ihatekitty.com, makka.ax), with a random label in front."
+      more "The device that asked (its address is on the same lines) is probably an infected video recorder. Block the whole domains, close TCP port 34567 to the internet and restart the device. Paper: $COZY"
+    else
+      look "$log names one of the seven names of the cozykoala build for video recorders in $(count "$WORK/czhits") lines, without a label in front. The bot always puts one there, so this can be a person or a block list."
+    fi
+  fi
+  N="$(grep -c -i -E -e "$KTNAME" "$f" 2>/dev/null || true)"
+  if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+    warn "$log has $N lines in which a device asks for drisneycdn.com, the name the KATARU bot finds its control server by."
+    more "Blocking the name in your DNS server is not enough: the bot then asks public DNS servers, also over encrypted DNS, and at last calls 72.56.52.9. Block the addresses too. Paper: $KATARU"
   fi
   # A connection that started here or on the network behind: Suricata's flow records, Zeek's connection log, a firewall's DST=.
   while IFS="$TAB" read -r v note; do
@@ -1759,6 +1832,7 @@ histcheck W "echo -e [\"']?\\\\x6[Ff]\\\\x6[Bb]" "echo -e \"\\x6F\\x6B\" (it pri
 histcheck W "/bin/busybox UNSTABLE" "/bin/busybox UNSTABLE was run here: the marker a Telnet password checker typed after enable, system, shell, sh and linuxshell on our decoy (16 and 18 December), to see whether it reached a busybox shell. Unless you typed it, someone has a working password for this device: change it and close Telnet."
 histcheck W "\./\.rrfxd telnet|rm -rf \.rrfxd \.d|(wget|curl|tftp|ftpget) .*103\.153\.68\.126" "The cozykoala bot's commands were run here: its download from 103.153.68.126, or its file .rrfxd started with the word telnet. Paper: $COZY"
 histcheck W "mount .*185\.81\.115\.158:/" "A folder was mounted here from 185.81.115.158, the server whose share the camera attack of 23 December mounts to run a script from it."
+histcheck W "tftp .*72\.56\.52\.9|drisneycdn\.com:7768/" "KATARU's download command was run here: a script or program from 72.56.52.9 or drisneycdn.com, the way this bot takes over routers. Paper: $KATARU"
 histcheck L "echo ___DONE_[0-9]+___" "Commands ending in echo ___DONE_<number>___ were run here. The AI agent that named itself ARTEX marked the end of each command's output this way after logging in to our decoy; other tools print such markers too, so this is a possible AI agent, not proof."
 if [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ]; then :
 elif [ -s "$WORK/auth" ] || [ -s "$WORK/web" ] || [ -s "$WORK/dblogs" ]; then ok "No guessing wave, guessed sign-in, exploit request or ransom trace of the kinds we recorded in the logs read."
