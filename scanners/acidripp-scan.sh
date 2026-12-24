@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.6.0"
+VERSION="1.6.1"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -353,9 +353,20 @@ cat > "$WORK/p2parm" <<'EOF'
 8570a01c3b86525537653d0c410b1a529c3eb90e8c3cdc388187a52205db9d0f	the watchdog inside P2PInfect's ARM build, exactly as the build carries it
 EOF
 p2parm() { awk -F '\t' -v h="$1" '$1 == h {print $2; exit}' "$WORK/p2parm"; }   # hash -> what it is, or nothing
+# 1.6.1: the cozykoala bot's new build (a Mirai variant) and its two download scripts, captured on 22 December.
+COZY="$BASE/en/research/mirai-cozykoala-botnet/"
+cat > "$WORK/cozybuild" <<'EOF'
+b77903876f2576f16e26ea5c4f3d0fc25df203993022688d9b1e37ac55a99df5	the cozykoala bot, December build for ARM v5
+dea6ea54f93fc253cf4eae6c18e9b212a1884bfc905ac48e1b1b8d2db11dfefa	the cozykoala bot, December build for ARM v7
+5ab565ab4e4eae7a899a764ad2f7d696d099573a8a3f2ca344b1068dd3cae19d	the cozykoala bot, December build for MIPS (big-endian)
+4ffd7c1b8f50413394af8bf7a11ea09ce60f57d797253ce738803183bcb27ed2	the cozykoala bot, December build for MIPS (little-endian)
+10d8eee3ed7df319fb744b8d09200693a397456e19ebf9582ca5901f560075a5	the cozykoala bot's download script tftp.sh
+dec90188c022f8be762d1019613d9c1bf25beba5583e8ad1699aad59f763add2	the cozykoala bot's download script ftpget.sh
+EOF
+cozybuild() { awk -F '\t' -v h="$1" '$1 == h {print $2; exit}' "$WORK/cozybuild"; }
 if [ -z "$HASHER" ]; then skip "Neither sha256sum, shasum nor openssl is installed, so files could not be compared."
 else
-  { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty" "$WORK/p2parm"; } > "$WORK/hashlist"
+  { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty" "$WORK/p2parm" "$WORK/cozybuild"; } > "$WORK/hashlist"
   : > "$WORK/files"
   for d in /tmp /var/tmp /dev/shm /mnt /run/user /data/local/tmp; do
     # "$d/": on macOS /tmp is a link to /private/tmp, and find does not enter a link named on its command line
@@ -370,8 +381,11 @@ else
   while IFS= read -r f; do $HASHER "$f" 2>/dev/null | sed 's/ \*/  /' >> "$WORK/hashed"; done < "$WORK/files.u"
   if grep -F -f "$WORK/hashlist" "$WORK/hashed" > "$WORK/hashhits" 2>/dev/null && [ -s "$WORK/hashhits" ]; then
     while read -r h f; do
-      arm="$(p2parm "$h")"
-      if [ -n "$arm" ]; then
+      arm="$(p2parm "$h")"; cozy="$(cozybuild "$h")"
+      if [ -n "$cozy" ]; then
+        warn "$f is $cozy (SHA-256 $h)."
+        more "It got in with a guessed Telnet password and does not survive a restart: turn Telnet off or change the password first, then restart the device. Paper: $COZY"
+      elif [ -n "$arm" ]; then
         warn "$f is $arm (SHA-256 $h)."
         more "On ARM the worm brings no hiding library, so a clean /etc/ld.so.preload says nothing there. Section 8 looks for its other signs. Paper: $BASE/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
       elif awk -F '\t' -v h="$h" '$2 == h {f = 1} END {exit !f}' "$WORK/hashes"; then
@@ -397,12 +411,30 @@ conns() {  # "state remote-address" for every TCP connection that is not a liste
   fi
 }
 conns | awk '{ a = $2; n = match(a, /[:.][0-9]+$/); if (!n) next; p = substr(a, n + 1); h = substr(a, 1, n - 1); gsub(/[\[\]]/, "", h); sub(/^::ffff:/, "", h); print $1 "\t" h "\t" p }' > "$WORK/conns"
-if [ ! -s "$WORK/control" ]; then info "The list has no malware servers at the moment."; else
-  awk -F '\t' '{ v = $3; if ($2 == "ip:port") sub(/:[0-9]+$/, "", v); if ($2 == "url") { sub(/^[a-z]+:\/\//, "", v); sub(/[\/:].*$/, "", v) } print v }' "$WORK/control" | sort -u > "$WORK/needles"
+# 1.6.1: servers this scanner names itself, with what we know of each, besides the ones in the list. The bot puts a new
+# random label in front of its two names for every question, so the names are matched whatever stands before them.
+cat > "$WORK/named" <<'EOF'
+yummycandybar.st	the name the cozykoala bot's December build asks for its control servers, with a new random label in front each time
+rudolphrescueshop.st	the name the cozykoala bot's December build asks for the server that collects guessed passwords and hands out the bot
+193.160.32.188	a control server of the cozykoala bot (it answered as one on 24 December, on port 8388)
+103.149.87.59	a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)
+103.146.123.215	a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)
+195.85.115.115	a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)
+103.153.68.126	the cozykoala bot's download server (HTTP, TFTP and FTP); it also receives the passwords the bots guess
+213.177.179.173	the Hagaseca worm's control server since 23 December (test.hagaseca.com, port 443)
+82.147.84.96	the Hagaseca worm's control server until 23 December (test.hagaseca.com, port 443)
+test.hagaseca.com	the name of the Hagaseca worm's control server
+185.81.115.158	the server whose NFS share a camera attack of 23 December mounts to run a script from it
+EOF
+namednote() { awk -F '\t' -v k="$1" '$1 == k {print $2; exit}' "$WORK/named"; }   # server -> what it is, or nothing
+{ awk -F '\t' '{ v = $3; if ($2 == "ip:port") sub(/:[0-9]+$/, "", v); if ($2 == "url") { sub(/^[a-z]+:\/\//, "", v); sub(/[\/:].*$/, "", v) } print v }' "$WORK/control"
+  awk -F '\t' '{print $1}' "$WORK/named"; } | sort -u > "$WORK/needles"
+if [ ! -s "$WORK/needles" ]; then info "The list has no malware servers at the moment."; else
   awk -F '\t' '{print $2}' "$WORK/conns" | sort -u > "$WORK/peers"
   if grep -F -x -f "$WORK/needles" "$WORK/peers" > "$WORK/peerhits" 2>/dev/null && [ -s "$WORK/peerhits" ]; then
     while read -r p; do
       warn "This machine has an open connection with $p, a server our captured malware downloads from or takes orders from."
+      note="$(namednote "$p")"; [ -z "$note" ] || more "It is $note."
       more "Find the program that holds the connection (ss -tnp or lsof -i) and disconnect the machine from the network."
     done < "$WORK/peerhits"
   else ok "No open connection with any of the $(count "$WORK/needles") malware servers."; fi
@@ -426,6 +458,7 @@ if [ ! -s "$WORK/control" ]; then info "The list has no malware servers at the m
     if [ -s "$WORK/hostshits" ]; then
       while IFS= read -r line; do warn "/etc/hosts points a malware server name at an address: $line"; done < "$WORK/hostshits"
       more "Something wrote this line so the name always resolves. If you did not, treat the machine as broken into."
+      while IFS="$TAB" read -r v note; do grep -q -F -e "$v" "$WORK/hostshits" && more "$v is $note."; done < "$WORK/named"
     fi
   fi
   [ $ROOT = 1 ] || more "Without administrator rights some timer folders cannot be read."
@@ -556,12 +589,17 @@ cat > "$WORK/famfiles" <<'EOF'
 .f	the HISILICON silent loader (the bot it fetches, started as '.f telnet')
 .fxcat	the cozykoala typed loader (write test)
 .rrfxd	cozykoala (its bot file)
+dlr.arm4	cozykoala and other Mirai-type bots (a small download helper)
+dlr.arm5	cozykoala and other Mirai-type bots (a small download helper)
+dlr.arm7	cozykoala and other Mirai-type bots (a small download helper)
+dlr.mips	cozykoala and other Mirai-type bots (a small download helper)
+dlr.mpsl	cozykoala and other Mirai-type bots (a small download helper)
 .b	the PBOC group (write test)
 .k	the PBOC group (its script that kills other programs)
 .ptmx	the dvrHelper / jkl bot installer (write test)
 dvrHelper	the dvrHelper / jkl bot, the Mirai fork that reads its servers from Ethereum names
 tbot	the dvrHelper / jkl bot installer
-tftp.sh	the dvrHelper / jkl bot downloader
+tftp.sh	the dvrHelper / jkl bot downloader and cozykoala
 .none	the Hide and Seek installer (write test)
 con	the Hide and Seek peer-to-peer bot
 Mozi.m	Mozi
@@ -588,7 +626,9 @@ famfile() {  # path family: report one file
   case "$(magic "$1")" in
     7f454c46*) warn "$1 is a program, under a name $2 uses."; more "$(ls -ld "$1" 2>/dev/null)"; more "Do not run it. Disconnect the machine from the network and treat it as broken into." ;;
     2321*) warn "$1 is a script, under a name $2 uses."; more "$(ls -ld "$1" 2>/dev/null)"; more "Read it before anything else; if you did not write it, treat the machine as broken into." ;;
-    *) look "$1 exists. $2 leaves a file with this name."; more "$(ls -ld "$1" 2>/dev/null)"; more "If you do not know what made it, check its date against your sign-in log." ;;
+    *) # 1.6.1: .d is too common a name to report alone; only a program or script, or one beside cozykoala's other files, counts
+       case "$1" in */.d) [ -e "${1%/*}/.fxcat" ] || [ -e "${1%/*}/.rrfxd" ] || return ;; esac
+       look "$1 exists. $2 leaves a file with this name."; more "$(ls -ld "$1" 2>/dev/null)"; more "If you do not know what made it, check its date against your sign-in log." ;;
   esac
 }
 for d in /tmp /var/tmp /dev/shm /dev /mnt /var/run /run /var /data/local/tmp; do
@@ -598,6 +638,35 @@ for d in /tmp /var/tmp /dev/shm /dev /mnt /var/run /run /var /data/local/tmp; do
   done < "$WORK/famfiles"
   for f in "$d"/jkl*; do [ -f "$f" ] && famfile "$f" "the dvrHelper / jkl bot (download names jklarm, jklmips and so on)"; done
 done
+# 1.6.1: cozykoala's installer tests twelve folders; these five are not in the list above, so only its own names count here.
+for d in /etc /usr /boot /home /root; do
+  for n in .fxcat .rrfxd dlr.arm4 dlr.arm5 dlr.arm7 dlr.mips dlr.mpsl; do
+    [ -f "$d/$n" ] && famfile "$d/$n" "cozykoala"
+  done
+done
+# Its download scripts fetch one bot per processor and start each with the word telnet. A script of that name alone says little,
+# so both lines must be there.
+for d in /tmp /var/tmp /dev/shm /dev /mnt /var/run /var /etc /usr /boot /home /root; do
+  for n in wget.sh tftp.sh ftpget.sh curl.sh; do
+    f="$d/$n"; [ -f "$f" ] && [ -r "$f" ] || continue
+    grep -q -E '^[^#]*(tftp|ftpget|wget|curl) ' "$f" 2>/dev/null && grep -q -E '\./(arm[4-7]?|mips|mipsel|mpsl|arc|aarch64|\.?rrfxd) telnet' "$f" 2>/dev/null || continue
+    warn "$f downloads a program for each processor and starts it with the word telnet: a download script of cozykoala or a bot like it."
+    more "Do not run it. Turn Telnet off or change its password, then restart the device. Paper: $COZY"
+  done
+done
+# A camera attack of 23 December (TCP 34567) tries to run a command on the device: it mounts the
+# NFS share 185.81.115.158:/srv/nfs/share on /var/b and runs b/d.sh from it. The attack needs both, so a folder /var/b alone says nothing.
+{ if have mount; then mount 2>/dev/null; elif [ -r /proc/mounts ]; then awk '{print $1 " on " $2 " type " $3}' /proc/mounts; fi; } > "$WORK/mounts"
+CAMMOUNT=0
+if grep -q -E '^185\.81\.115\.158:' "$WORK/mounts"; then
+  CAMMOUNT=1; warn "A folder is mounted from 185.81.115.158: $(grep -E '^185\.81\.115\.158:' "$WORK/mounts" | head -n 1 | cut -c1-120). The camera attack of 23 December mounts its share from this server and runs a script from it."
+elif grep -q -E ' on (/private)?/var/b (type nfs|\(nfs)' "$WORK/mounts"; then
+  CAMMOUNT=1; warn "/var/b is a folder mounted over the network (NFS). The camera attack of 23 December mounts its share there, under exactly this name, and runs a script from it."
+fi
+[ $CAMMOUNT = 0 ] || more "If you did not set this up, disconnect the device, close port 34567 to the internet and install the maker's current firmware."
+if [ -f /var/b/d.sh ]; then
+  if [ $CAMMOUNT = 1 ]; then more "The script it runs, /var/b/d.sh, is there."; else look "/var/b/d.sh exists. The camera attack of 23 December runs a script with this name from the folder it mounts there."; more "Read it; if you did not write it, disconnect the device."; fi
+fi
 # The Mirai fork that reads its servers from Ethereum names keeps them in /tmp/.rsv-<8 hex>, 128 bytes, HSCR at byte 16.
 for f in /tmp/.rsv-* /var/tmp/.rsv-* /dev/shm/.rsv-*; do
   [ -f "$f" ] || continue
@@ -878,7 +947,7 @@ done
 
 # Processes. Linux: /proc. A real kernel thread has no program file and no command line.
 KTHREAD='^(kworker|ksoftirqd|kthreadd|kswapd|ksmd|migration/|rcu_|kblockd|khugepaged|kdevtmpfs|jbd2/|kcompactd|kauditd|khungtaskd|oom_reaper|writeback|kintegrityd|irq/|cpuhp/)'
-: > "$WORK/procfind"; NOEXE=0; UPDATED=""; DOCKTCP=0
+: > "$WORK/procfind"; : > "$WORK/cozypids"; NOEXE=0; UPDATED=""; DOCKTCP=0
 if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
   for p in /proc/[0-9]*; do
     [ -r "$p/comm" ] || continue
@@ -920,6 +989,19 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
     case "$path" in
       /tmp/.mount_*|/run/current-system/*|/run/wrappers/*|/run/booted-system/*) continue ;;   # AppImage and NixOS: ordinary
     esac
+    # 1.6.1: cozykoala starts as "./<file> telnet": exactly one word, which tells its operator how it got in. "man telnet" or
+    # "busybox telnet" look the same, so the word counts only with a second sign: the program's folder (next check), its file
+    # name, a deleted file outside the system's folders, or the name of a network tool that is not the program's own.
+    tel=0; [ "$(printf '%s' "$cmd" | awk '{print NF ":" $2}')" = "2:telnet" ] && tel=1
+    if [ $tel = 1 ]; then
+      tw=""
+      case "${path##*/}" in arm[4-7]|mips|mpsl|mipsel|arc|aarch64|.rrfxd|dlr.arm*|dlr.mips|dlr.mpsl) tw="its file is named ${path##*/}, as the bot's downloads are" ;; esac
+      case "$path" in /bin/*|/sbin/*|/usr/*|/lib*|/nix/*|/snap/*|/opt/*) ;; *) case "$exe" in *" (deleted)") tw="its file is already deleted" ;; esac ;; esac
+      case "$comm" in dumpcap|tcpdump|tshark|wireshark|ettercap|ngrep|tcpflow|strace|ltrace) [ "$comm" = "${path##*/}" ] || tw="it calls itself $comm, but its program is ${path##*/}" ;; esac
+      case "$path" in /tmp/*|/var/tmp/*|/dev/*|/mnt/*|/run/*|/var/run/*) ;; *) if [ -n "$tw" ]; then
+        echo "W	Process $pid ($comm) was started with the single word telnet, and $tw: how the cozykoala bot and other Mirai-type bots run.	$exe" >> "$WORK/procfind"; echo "$pid" >> "$WORK/cozypids"; continue; fi ;;
+      esac
+    fi
     # Panchan runs as 'sshd' from the login folder. The system's own SSH server runs from a system folder.
     if [ "$comm" = sshd ]; then
       case "$path" in
@@ -940,10 +1022,11 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
         [ "$exe" = "/tmp/bash (deleted)" ] && why=" It runs from /tmp/bash and that file is already deleted: exactly how P2PInfect runs its watchdog, on x86-64 and on ARM."
         # 1.6.0: a program whose file is gone can still be read through /proc/<pid>/exe (other users' need root).
         if [ -n "$HASHER" ]; then
-          h="$($HASHER "$p/exe" 2>/dev/null | awk '{print $1}')"; arm=""; [ -n "$h" ] && arm="$(p2parm "$h")"
+          h="$($HASHER "$p/exe" 2>/dev/null | awk '{print $1}')"; arm=""; [ -n "$h" ] && arm="$(p2parm "$h")$(cozybuild "$h")"
           if [ -n "$arm" ]; then why="$why The running program is $arm (SHA-256 $h)."
           elif [ -n "$h" ] && awk -F '\t' -v h="$h" '$2 == h {f = 1} END {exit !f}' "$WORK/hashes"; then why="$why The running program is a file our decoys captured from attackers (SHA-256 $h)."; fi
         fi
+        if [ $tel = 1 ]; then why="$why It was started with the single word telnet, as the cozykoala bot and other Mirai-type bots are."; echo "$pid" >> "$WORK/cozypids"; fi
         [ "$path" = /dev/.sp ] && why=" /dev/.sp is where the spider bot's installer saves it."
         echo "W	Process $pid ($comm) runs a program from $path, a folder malware writes to. The families we caught all run from such folders.$why	$exe" >> "$WORK/procfind"; continue ;;
       /memfd:*)
@@ -1032,6 +1115,29 @@ fi
 if awk -F '\t' '$1 == 39148' "$WORK/listen" | grep -q .; then
   warn "Port 39148 is listening. The Ethereum-name Mirai fork listens on this port, on the machine itself only, so a second copy can tell the first to stop."
   more "Find the program with ss -ltnp or lsof -iTCP:39148 -sTCP:LISTEN."
+fi
+# 1.6.1: cozykoala listens on TCP 34942 so that a second copy cannot start. Linux may give that number to any program for a
+# moment, so alone it is worth a look. Its 24 control ports and 15 report ports are ordinary numbers too: they count only for the
+# program that holds 34942.
+if awk -F '\t' '$1 == 34942' "$WORK/listen" | grep -q .; then
+  CZPORTS=" 5060 4569 16384 16385 16386 16387 8086 9090 6881 9308 8388 9999 8443 8080 7070 6969 5555 4444 3000 8008 2052 2082 2083 2086 17453 22891 31677 44902 52118 58374 61935 26708 39046 47521 55389 60124 63487 14296 35872 "
+  CZOUT=""
+  if have ss; then
+    ss -H -tanp 2>/dev/null > "$WORK/sockets"
+    CZPID="$(awk '$1 == "LISTEN" && $4 ~ /:34942$/' "$WORK/sockets" | grep -oE 'pid=[0-9]+' | head -n 1)"
+    if [ -n "$CZPID" ]; then
+      CZOUT="$(grep -E "$CZPID([^0-9]|\$)" "$WORK/sockets" | awk -v ps="$CZPORTS" '$1 != "LISTEN" && $4 !~ /:34942$/ { p = $5; sub(/^.*:/, "", p); if (index(ps, " " p " ")) print $5 }' | sort -u | head -n 5 | tr '\n' ' ' | sed 's/ $//')"
+      [ -z "$CZOUT" ] || CZOUT="a connection on a port the bot uses, $CZOUT"
+      grep -q -x "${CZPID#pid=}" "$WORK/cozypids" && CZOUT="it was started with the single word telnet${CZOUT:+, and it has $CZOUT}"
+    fi
+  fi
+  if [ -n "$CZOUT" ]; then
+    warn "Port 34942 is listening, and the program that holds it (process ${CZPID#pid=}) shows a second sign of the cozykoala bot: $CZOUT."
+    more "The bot listens there so that only one copy runs, and takes orders and reports guessed passwords on a fixed set of ports. Turn Telnet off or change its password, then restart the device. Paper: $COZY"
+  else
+    look "Port 34942 is listening. The cozykoala bot listens on this port so that only one copy runs; any other program can get the number by chance."
+    more "Find the program with ss -ltnp or lsof -iTCP:34942 -sTCP:LISTEN (as administrator). A program started with the word telnet, or one whose file is gone, is the bot. Paper: $COZY"
+  fi
 fi
 if awk -F '\t' '$1 == 31845' "$WORK/listen" | grep -q .; then
   warn "Port 31845 is listening. The Docker proxy plant we recorded on 7 December starts its SOCKS proxy on this port (the number is in its container name, a4-31845)."
@@ -1549,14 +1655,85 @@ done
 # The Go SSH brute forcer of 19 December (12,381 root sign-in tries on our decoy from one address): client SSH-2.0-Go, client
 # fingerprint (HASSH) 01ca35584ad5a1b66cf6a9846b5b2821. sshd logs neither; Suricata (hassh on) and Zeek (with HASSH) do.
 GOHASSH=01ca35584ad5a1b66cf6a9846b5b2821
-for f in /var/log/suricata/eve.json /var/log/suricata/eve.json.1 /opt/zeek/logs/current/ssh.log /usr/local/zeek/logs/current/ssh.log \
-         /var/log/zeek/current/ssh.log /nsm/zeek/logs/current/ssh.log; do
-  [ -r "$f" ] || continue
-  N="$(grep -c -F "$GOHASSH" "$f" 2>/dev/null || true)"
-  [ "${N:-0}" -gt 0 ] 2>/dev/null || continue
-  look "$f has $N SSH connections with the client fingerprint (HASSH) $GOHASSH: the Go brute forcer (client SSH-2.0-Go) that tried to sign in as root 12,381 times on our decoy on 19 December."
-  more "Other programs built on the same Go SSH library can share this fingerprint, so it is worth a look, not proof. Check whether those addresses signed in (above) and use keys instead of passwords for root."
+# 1.6.1: the password guesser of 23 and 24 December: one program, 20 addresses, four root passwords a session, a different
+# OpenSSH version claimed each time. A real OpenSSH changes its fingerprint between old and new versions; this one does not.
+ROTHASSH=f02b0c4629050efa53687c1acd216b58
+: > "$WORK/netlogs"; : > "$WORK/syslogs"
+for d in /opt/zeek/logs/current /usr/local/zeek/logs/current /var/log/zeek/current /nsm/zeek/logs/current; do
+  for f in "$d/ssh.log" "$d/dns.log" "$d/http.log" "$d/conn.log"; do [ -r "$f" ] && echo "$f" >> "$WORK/netlogs"; done
 done
+for f in /var/log/suricata/eve.json /var/log/suricata/eve.json.1 /home/cowrie/cowrie/var/log/cowrie/cowrie.json /opt/cowrie/var/log/cowrie/cowrie.json; do
+  [ -r "$f" ] && echo "$f" >> "$WORK/netlogs"
+done
+for f in /var/log/syslog /var/log/syslog.1 /var/log/messages /var/log/messages.1 /var/log/daemon.log /var/log/kern.log /var/log/ufw.log /var/log/pihole.log /var/log/pihole/pihole.log \
+         /var/log/dnsmasq.log /var/log/named/*.log /var/log/bind/*.log /var/log/unbound/*.log /var/log/snort/alert /var/log/snort/*.txt /var/log/suricata/fast.log; do
+  [ -f "$f" ] && [ -r "$f" ] && echo "$f" >> "$WORK/syslogs"
+done
+while IFS= read -r f; do
+  N="$(grep -c -F "$GOHASSH" "$f" 2>/dev/null || true)"
+  if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+    look "$f has $N SSH connections with the client fingerprint (HASSH) $GOHASSH: the Go brute forcer (client SSH-2.0-Go) that tried to sign in as root 12,381 times on our decoy on 19 December."
+    more "Other programs built on the same Go SSH library can share this fingerprint, so it is worth a look, not proof. Check whether those addresses signed in (above) and use keys instead of passwords for root."
+  fi
+  N="$(grep -c -F "$ROTHASSH" "$f" 2>/dev/null || true)"
+  if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+    # the versions the client claimed: Suricata keeps them in "client", Zeek in the column client (or "client":"..." in JSON)
+    V="$(awk -v h="$ROTHASSH" -F '\t' '
+      $1 == "#fields" { for (i = 2; i <= NF; i++) if ($i == "client") c = i - 1; next }
+      index($0, h) { v = ""
+        if (c && NF > 3) v = $c
+        else if ((i = index($0, "\"client\":"))) { v = substr($0, i); if ((j = index(v, "\"server\":"))) v = substr(v, 1, j - 1) }
+        if (match(v, /OpenSSH_[0-9]+\.[0-9]+(p[0-9]+)?/)) print substr(v, RSTART, RLENGTH) }' "$f" 2>/dev/null | sort -u | wc -l | tr -d ' ')"
+    look "$f has $N SSH connections with the client fingerprint (HASSH) $ROTHASSH: the password guesser that tried four root passwords a session on our decoy on 23 and 24 December, from 20 addresses."
+    [ "${V:-0}" -lt 2 ] || more "Here the same fingerprint claims to be $V different versions of OpenSSH, as that tool does."
+    more "Worth a look, not proof. Check whether those addresses signed in (above) and use keys instead of passwords for root."
+  fi
+done < "$WORK/netlogs"
+# 1.6.1: what a network sensor, a firewall or a DNS server on this machine recorded about the bot, for any device behind it.
+CAMRX='mount +-[^"]{0,80}185\.81\.115\.158:|umount +-f +b *;.{0,40}mount +-'
+CZNAME='(yummycandybar|rudolphrescueshop|cozykoala)(\.|\(2\))st([^a-z0-9]|$)'
+cat "$WORK/netlogs" "$WORK/syslogs" | sort -u > "$WORK/alllogs"
+while IFS= read -r log; do
+  # one pass over the log, which can be large; everything below reads only the lines it left
+  f="$WORK/netlines"
+  grep -a -i -E 'yummycandybar|rudolphrescueshop|cozykoala|/dlr\.|umount +-f +b|'"$(awk -F '\t' '$1 !~ /[a-z]/ {gsub(/\./, "[.]", $1); printf "%s%s", s, $1; s = "|"}' "$WORK/named")" "$log" > "$f" 2>/dev/null || continue
+  grep -i -E -e "$CZNAME" "$f" 2>/dev/null > "$WORK/czhits"
+  if [ -s "$WORK/czhits" ]; then
+    N="$(grep -c -i -E -e "[a-z0-9-](\.|\([0-9]+\))$CZNAME" "$WORK/czhits" || true)"
+    if [ "${N:-0}" -gt 0 ]; then
+      warn "$log has $N lines in which a device asks for a name under yummycandybar.st, rudolphrescueshop.st or cozykoala.st: the cozykoala bot finds its servers this way, with a new random label in front each time."
+      more "The device that asked (its address is on the same lines) is probably infected. Block the whole domains, not single names; turn Telnet off on the device and restart it. Paper: $COZY"
+    else
+      look "$log names yummycandybar.st, rudolphrescueshop.st or cozykoala.st in $(count "$WORK/czhits") lines, without a label in front. The cozykoala bot always puts one there, so this can be a person or a block list."
+    fi
+  fi
+  # A connection that started here or on the network behind: Suricata's flow records, Zeek's connection log, a firewall's DST=.
+  while IFS="$TAB" read -r v note; do
+    case "$v" in *[a-z]*) continue ;; esac
+    e="$(printf '%s' "$v" | sed 's/\./[.]/g')"
+    N="$(grep -F -e "$v" "$f" 2>/dev/null | awk -F '\t' -v ip="$v" -v e="$e" '
+      /"event_type": ?"/ { if ($0 ~ /"event_type": ?"(flow|http|tls|ssh|ftp|tftp|nfs)"/ && $0 ~ ("\"dest_ip\": ?\"" e "\"")) n++; next }
+      $0 ~ ("\"id\\.resp_h\": ?\"" e "\"") { n++; next }
+      NF > 5 && $5 == ip { n++; next }
+      $0 ~ ("(^| )DST=" e "( |$)") { n++ }
+      END { print n + 0 }')"
+    [ "${N:-0}" -gt 0 ] 2>/dev/null || continue
+    warn "$log shows $N connections to $v, $note."
+    more "Find the device by the source address on the same lines and disconnect it from the network."
+  done < "$WORK/named"
+  N="$(grep -E '"(url|uri)": ?"/dlr\.(arm[4-7]?|mips|mpsl)"|	/dlr\.(arm[4-7]?|mips|mpsl)	' "$f" 2>/dev/null | wc -l | tr -d ' ')"
+  if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+    look "$log shows $N web requests for /dlr.<processor> (dlr.arm7, dlr.mips and so on): the download helpers of cozykoala and other Mirai-type bots."
+    more "If the asking address is a device of yours, it is probably infected; if the server that answered is yours, somebody stored the bot there. Paper: $COZY"
+  fi
+  # The camera attack's command, as a sensor records it: the mount from that server, or its unmount and mount of a folder b.
+  N="$(grep -c -E "$CAMRX" "$f" 2>/dev/null || true)"
+  if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+    look "$log shows $N messages with the command of a camera attack. On 23 December it reached our decoy on TCP port 34567: it tells a camera or recorder to mount a network folder and run a script from it."
+    grep -E "$CAMRX" "$f" 2>/dev/null | grep -q -E '185\.81\.115\.158|/var;.*mount .* b;|b/d\.sh' && more "It is the same command: it mounts 185.81.115.158:/srv/nfs/share as b under /var and runs b/d.sh."
+    more "This shows the request, not whether a device obeyed. Close port 34567 to the internet, and look for a device that connects to 185.81.115.158."
+  fi
+done < "$WORK/alllogs"
 # Shell histories and the sign-in log: commands the worms and agents we recorded type after an SSH login. Commands sent
 # without an interactive shell are often not written to a history, so a clean result here proves little.
 for f in /root/.bash_history /root/.zsh_history /root/.ash_history /root/.sh_history /var/root/.bash_history /var/root/.zsh_history \
@@ -1580,6 +1757,8 @@ histcheck W "\./\.[0-9]{10,}/sshd" "sshd was started here from a hidden folder n
 histcheck W "SPIDER_NAME=selfrep" "SPIDER_NAME=selfrep was typed or run here: the spider bot's installer starts the bot as SPIDER_NAME=selfrep /dev/.sp. Paper: $BASE/en/research/malware-analysis/spider-self-spreading-bot-delivery/"
 histcheck W "echo -e [\"']?\\\\x6[Ff]\\\\x6[Bb]" "echo -e \"\\x6F\\x6B\" (it prints ok) was run here: the only command the Go SSH brute forcer ran after each root password that worked on our decoy on 19 December. Unless you typed it, someone has that password: change it and use keys."
 histcheck W "/bin/busybox UNSTABLE" "/bin/busybox UNSTABLE was run here: the marker a Telnet password checker typed after enable, system, shell, sh and linuxshell on our decoy (16 and 18 December), to see whether it reached a busybox shell. Unless you typed it, someone has a working password for this device: change it and close Telnet."
+histcheck W "\./\.rrfxd telnet|rm -rf \.rrfxd \.d|(wget|curl|tftp|ftpget) .*103\.153\.68\.126" "The cozykoala bot's commands were run here: its download from 103.153.68.126, or its file .rrfxd started with the word telnet. Paper: $COZY"
+histcheck W "mount .*185\.81\.115\.158:/" "A folder was mounted here from 185.81.115.158, the server whose share the camera attack of 23 December mounts to run a script from it."
 histcheck L "echo ___DONE_[0-9]+___" "Commands ending in echo ___DONE_<number>___ were run here. The AI agent that named itself ARTEX marked the end of each command's output this way after logging in to our decoy; other tools print such markers too, so this is a possible AI agent, not proof."
 if [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ]; then :
 elif [ -s "$WORK/auth" ] || [ -s "$WORK/web" ] || [ -s "$WORK/dblogs" ]; then ok "No guessing wave, guessed sign-in, exploit request or ransom trace of the kinds we recorded in the logs read."

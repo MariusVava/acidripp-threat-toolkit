@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.6.0"
+$Version = "1.6.1"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -264,12 +264,23 @@ $P2PArm = @{
   "5b1941a9abb5be6ef6ad4463fd1e5b283410e760818f40243087dae88f8c63e6" = "P2PInfect's ARM build after unpacking (5,764,240 bytes); the worm itself never writes this form to disk, so somebody unpacked it here"
   "8570a01c3b86525537653d0c410b1a529c3eb90e8c3cdc388187a52205db9d0f" = "the watchdog inside P2PInfect's ARM build, exactly as the build carries it"
 }
+# 1.6.1: the cozykoala bot's new build (a Mirai variant) and its two download scripts, captured on 22 December.
+$Cozy = "$Base/en/research/mirai-cozykoala-botnet/"
+$CozyBuild = @{
+  "b77903876f2576f16e26ea5c4f3d0fc25df203993022688d9b1e37ac55a99df5" = "the cozykoala bot, December build for ARM v5"
+  "dea6ea54f93fc253cf4eae6c18e9b212a1884bfc905ac48e1b1b8d2db11dfefa" = "the cozykoala bot, December build for ARM v7"
+  "5ab565ab4e4eae7a899a764ad2f7d696d099573a8a3f2ca344b1068dd3cae19d" = "the cozykoala bot, December build for MIPS (big-endian)"
+  "4ffd7c1b8f50413394af8bf7a11ea09ce60f57d797253ce738803183bcb27ed2" = "the cozykoala bot, December build for MIPS (little-endian)"
+  "10d8eee3ed7df319fb744b8d09200693a397456e19ebf9582ca5901f560075a5" = "the cozykoala bot's download script tftp.sh"
+  "dec90188c022f8be762d1019613d9c1bf25beba5583e8ad1699aad59f763add2" = "the cozykoala bot's download script ftpget.sh"
+}
 if ($Hashes.Count -eq 0) { Info "The list has no malware hashes of our own at the moment." }
 if ($ThirdParty.Count -gt 0) {
   $bad = New-Object System.Collections.Generic.HashSet[string]
   foreach ($h in $Hashes) { [void]$bad.Add($h[1].ToLower()) }
   foreach ($k in $ThirdParty.Keys) { [void]$bad.Add($k) }
   foreach ($k in $P2PArm.Keys) { [void]$bad.Add($k) }
+  foreach ($k in $CozyBuild.Keys) { [void]$bad.Add($k) }
   $dirs = @($env:TEMP, (Join-Path $env:windir "Temp"), $env:PUBLIC, (Join-Path $env:USERPROFILE "Downloads")) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
   $files = @(foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -File -Recurse -Depth 2 -Force | Where-Object { $_.Length -lt 20MB } | Select-Object -First 1000 })
   $hits = 0; $done = 0
@@ -284,6 +295,10 @@ if ($ThirdParty.Count -gt 0) {
         Warn "$($f.FullName) is $($P2PArm[$h.ToLower()]) (SHA-256 $($h.ToLower()))."
         More "It runs on ARM Linux, not on Windows; P2PInfect's Windows build stores it to hand it to other machines. Section 7 looks for its other signs. Paper: $Base/en/research/malware-analysis/p2pinfect-ssh-peer-list-decoded/"
       }
+      elseif ($CozyBuild.ContainsKey($h.ToLower())) {
+        Warn "$($f.FullName) is $($CozyBuild[$h.ToLower()]) (SHA-256 $($h.ToLower()))."
+        More "It runs on Linux devices such as routers and cameras, not on Windows: somebody or something stored it here. Paper: $Cozy"
+      }
       elseif ($own -or -not $ThirdParty.ContainsKey($h.ToLower())) { Warn "$($f.FullName) is a file our decoys captured from attackers (SHA-256 $($h.ToLower()))." }
       else { Warn "$($f.FullName) is the $($ThirdParty[$h.ToLower()]) build of the spider bot (SHA-256 $($h.ToLower())), as reported by the HoneypotFind project (github.com/ryzetv7505/HoneypotFind). We did not capture this file ourselves." }
       More "Do not run it. Disconnect the machine from the network and investigate how it arrived."
@@ -296,18 +311,33 @@ if ($ThirdParty.Count -gt 0) {
 
 # ---- 4. malware servers --------------------------------------------------------------------------------
 Head "4. Servers captured malware takes orders from"
-if ($Control.Count -eq 0) { Info "The list has no malware servers at the moment." }
+# 1.6.1: servers this scanner names itself, with what we know of each, besides the ones in the list. The bot puts a new
+# random label in front of its two names for every question, so the names are matched whatever stands before them.
+$Named = @{
+  "yummycandybar.st" = "the name the cozykoala bot's December build asks for its control servers, with a new random label in front each time"
+  "rudolphrescueshop.st" = "the name the cozykoala bot's December build asks for the server that collects guessed passwords and hands out the bot"
+  "193.160.32.188" = "a control server of the cozykoala bot (it answered as one on 24 December, on port 8388)"
+  "103.149.87.59" = "a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)"
+  "103.146.123.215" = "a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)"
+  "195.85.115.115" = "a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)"
+  "103.153.68.126" = "the cozykoala bot's download server (HTTP, TFTP and FTP); it also receives the passwords the bots guess"
+  "213.177.179.173" = "the Hagaseca worm's control server since 23 December (test.hagaseca.com, port 443)"
+  "82.147.84.96" = "the Hagaseca worm's control server until 23 December (test.hagaseca.com, port 443)"
+  "test.hagaseca.com" = "the name of the Hagaseca worm's control server"
+  "185.81.115.158" = "the server whose NFS share a camera attack of 23 December mounts to run a script from it"
+}
+if ($Control.Count + $Named.Count -eq 0) { Info "The list has no malware servers at the moment." }
 else {
-  $needles = @($Control | ForEach-Object {
+  $needles = @(@($Control | ForEach-Object {
     $v = $_[2]
     if ($_[1] -eq "ip:port") { $v -replace ":\d+$", "" }
     elseif ($_[1] -eq "url") { ($v -replace "^[a-z]+://", "") -replace "[/:].*$", "" }
     else { $v }
-  } | Sort-Object -Unique)
+  }) + @($Named.Keys) | Sort-Object -Unique)
   $peers = @(Get-NetTCPConnection | Where-Object { $_.State -ne "Listen" } | ForEach-Object { $_.RemoteAddress } | Sort-Object -Unique)
   $peerHits = @($peers | Where-Object { $needles -contains $_ })
   if ($peerHits.Count -gt 0) {
-    foreach ($p in $peerHits) { Warn "This machine has an open connection with $p, a server our captured malware downloads from or takes orders from." }
+    foreach ($p in $peerHits) { Warn "This machine has an open connection with $p, a server our captured malware downloads from or takes orders from."; if ($Named.ContainsKey("$p")) { More "It is $($Named["$p"])." } }
     More "Find the program: Get-NetTCPConnection -RemoteAddress <address> | Select OwningProcess, then Get-Process -Id <number>. Disconnect the machine from the network."
   } else { Ok "No open connection with any of the $($needles.Count) malware servers." }
   $names = @($needles | Where-Object { $_ -match "[A-Za-z]" })
@@ -316,7 +346,7 @@ else {
   $hostLines = @(if (Test-Path -LiteralPath $hosts) { Get-Content -LiteralPath $hosts | Where-Object { $_ -and -not $_.TrimStart().StartsWith("#") } })
   $hostNames = @($hostLines | ForEach-Object { ($_.Trim() -split "\s+") | Select-Object -Skip 1 } | ForEach-Object { $_.ToLower() })
   $dns = @(Get-DnsClientCache | ForEach-Object { $_.Entry } | Where-Object { $hostNames -notcontains "$_".ToLower() } | Sort-Object -Unique | Where-Object { $e = $_; @($names | Where-Object { $e -eq $_ -or $e.EndsWith(".$_") }).Count -gt 0 })
-  if ($dns.Count -gt 0) { foreach ($d in $dns) { Warn "This machine recently looked up $d, a name our captured malware uses to find its server." }; More "Some program on this machine asked for that name. Find out which before anything else." }
+  if ($dns.Count -gt 0) { foreach ($d in $dns) { Warn "This machine recently looked up $d, a name our captured malware uses to find its server."; foreach ($k in $Named.Keys) { if ("$d" -eq $k -or "$d".EndsWith(".$k")) { More "$k is $($Named[$k])." } } }; More "Some program on this machine asked for that name. Find out which before anything else." }
   elseif (Get-Command Get-DnsClientCache) { Ok "None of the malware server names is in the recent name lookups." }
   $start = New-Object System.Collections.Generic.List[string]
   foreach ($t in @(Get-ScheduledTask)) { foreach ($a in @($t.Actions)) { $start.Add(("Scheduled task '{0}{1}': {2} {3}" -f $t.TaskPath, $t.TaskName, $a.Execute, $a.Arguments)) } }
@@ -327,7 +357,7 @@ else {
   # A hosts line that sends a malware name to 0.0.0.0 or 127.0.0.1 is a block, not a sign of trouble; any other address is.
   foreach ($l in $hostLines) { if ($l.Trim() -notmatch "^(0\.0\.0\.0|127\.|::1?\s)") { $start.Add("hosts file: $l") } }
   $startHits = @($start | Where-Object { $s = $_; @($needles | Where-Object { $s.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 })
-  if ($startHits.Count -gt 0) { foreach ($s in $startHits) { Warn "$s" }; More "These run by themselves and mention a malware server. If you did not create them, treat the machine as broken into." }
+  if ($startHits.Count -gt 0) { foreach ($s in $startHits) { Warn "$s"; foreach ($k in $Named.Keys) { if ($s.IndexOf($k, [StringComparison]::OrdinalIgnoreCase) -ge 0) { More "$k is $($Named[$k])." } } }; More "These run by themselves and mention a malware server. If you did not create them, treat the machine as broken into." }
   else { Ok "No scheduled task, start-up entry or hosts line mentions a malware server ($($start.Count) entries read)." }
 }
 
@@ -1050,6 +1080,51 @@ foreach ($f in @(Get-ChildItem -Path "C:\Program Files\Redis\*", "C:\Program Fil
     if ($word -eq $scanWords[$i]) { $i++; if ($i -eq $scanWords.Count) { $n++; $i = 0 } } elseif ($word -eq $scanWords[0]) { $i = 1 } else { $i = 0 }
   }
   if ($n -gt 0) { Look "$($f.FullName) shows nine SCAN searches in a fixed order (secret, token, key, pass, env, aws, stripe, oauth, config), $n times: how the tool that collects exposed secrets looks through a Redis it signed in to."; More "If that was not yours, change the Redis password and every secret stored in it, and close Redis to the internet. Paper: $Harv" }
+}
+# 1.6.1: what Suricata, the Windows firewall or the Windows DNS server on this machine recorded about cozykoala, Hagaseca, the
+# camera attack and the SSH password guesser of 23 December, for any device behind it. The firewall and the DNS server
+# write a log only when that is turned on.
+$dnsLog = if (Test-Path -Path "HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters") { (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters").LogFilePath } else { $null }
+$czName = '(yummycandybar|rudolphrescueshop|cozykoala)(\.|\(2\))st([^a-z0-9]|$)'
+$camRx = 'mount +-[^"]{0,80}185\.81\.115\.158:|umount +-f +b *;.{0,40}mount +-'
+$rotHassh = "f02b0c4629050efa53687c1acd216b58"
+$namedIps = @($Named.Keys | Where-Object { $_ -notmatch "[a-z]" } | Sort-Object)
+$first = "yummycandybar|rudolphrescueshop|cozykoala|/dlr\.|umount +-f +b|$rotHassh|" + (($namedIps | ForEach-Object { [Regex]::Escape($_) }) -join "|")
+foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\Suricata\eve.json", "C:\Suricata\log\eve.json", (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log"), (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log.old"), (Join-Path $env:windir "System32\dns\dns.log"), $dnsLog | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique)) {
+  $DbRead++
+  $lines = @(Select-String -LiteralPath $log -Pattern $first | ForEach-Object { $_.Line })
+  if ($lines.Count -eq 0) { continue }
+  $cz = @($lines | Where-Object { $_ -match $czName })
+  $czl = @($cz | Where-Object { $_ -match "[a-z0-9-](\.|\([0-9]+\))$czName" })
+  if ($czl.Count -gt 0) {
+    Warn "$log has $($czl.Count) lines in which a device asks for a name under yummycandybar.st, rudolphrescueshop.st or cozykoala.st: the cozykoala bot finds its servers this way, with a new random label in front each time."
+    More "The device that asked (its address is on the same lines) is probably infected. Block the whole domains, not single names; turn Telnet off on the device and restart it. Paper: $Cozy"
+  } elseif ($cz.Count -gt 0) { Look "$log names yummycandybar.st, rudolphrescueshop.st or cozykoala.st in $($cz.Count) lines, without a label in front. The cozykoala bot always puts one there, so this can be a person or a block list." }
+  foreach ($ip in $namedIps) {
+    $e = [Regex]::Escape($ip)
+    $n = @($lines | Where-Object {
+      if ($_ -match '"event_type": ?"') { $_ -match '"event_type": ?"(flow|http|tls|ssh|ftp|tftp|nfs)"' -and $_ -match "`"dest_ip`": ?`"$e`"" }
+      else { $_ -match "^\S+ \S+ (ALLOW|DROP) \S+ \S+ $e " -and $_ -notmatch "RECEIVE" } }).Count
+    if ($n -gt 0) { Warn "$log shows $n connections to $ip, $($Named[$ip])."; More "Find the device by the source address on the same lines and disconnect it from the network." }
+  }
+  $n = @($lines | Where-Object { $_ -match '"(url|uri)": ?"/dlr\.(arm[4-7]?|mips|mpsl)"' }).Count
+  if ($n -gt 0) {
+    Look "$log shows $n web requests for /dlr.<processor> (dlr.arm7, dlr.mips and so on): the download helpers of cozykoala and other Mirai-type bots."
+    More "If the asking address is a device of yours, it is probably infected; if the server that answered is yours, somebody stored the bot there. Paper: $Cozy"
+  }
+  $cam = @($lines | Where-Object { $_ -cmatch $camRx })
+  if ($cam.Count -gt 0) {
+    Look "$log shows $($cam.Count) messages with the command of a camera attack. On 23 December it reached our decoy on TCP port 34567: it tells a camera or recorder to mount a network folder and run a script from it."
+    if (@($cam | Where-Object { $_ -match '185\.81\.115\.158|/var;.*mount .* b;|b/d\.sh' }).Count -gt 0) { More "It is the same command: it mounts 185.81.115.158:/srv/nfs/share as b under /var and runs b/d.sh." }
+    More "This shows the request, not whether a device obeyed. Close port 34567 to the internet, and look for a device that connects to 185.81.115.158."
+  }
+  $hs = @($lines | Where-Object { $_.Contains($rotHassh) })
+  if ($hs.Count -gt 0) {
+    $v = @($hs | ForEach-Object { $i = $_.IndexOf('"client":'); if ($i -ge 0) { $c = $_.Substring($i); $j = $c.IndexOf('"server":'); if ($j -gt 0) { $c = $c.Substring(0, $j) }; if ($c -match "OpenSSH_[0-9]+\.[0-9]+(p[0-9]+)?") { $matches[0] } } } | Sort-Object -Unique).Count
+    Look "$log has $($hs.Count) SSH connections with the client fingerprint (HASSH) ${rotHassh}: the password guesser that tried four root passwords a session on our decoy on 23 and 24 December, from 20 addresses."
+    if ($v -ge 2) { More "Here the same fingerprint claims to be $v different versions of OpenSSH, as that tool does." }
+    More "Worth a look, not proof. Check whether those addresses signed in and use keys instead of passwords."
+  }
 }
 # PowerShell's command history: commands ending in echo ___DONE_<number>___, the end-of-output marker of the AI agent
 # that named itself ARTEX on our decoy. Other users' histories need administrator rights.

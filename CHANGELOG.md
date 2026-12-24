@@ -1,5 +1,20 @@
 # Changes
 
+## 1.6.1 - 24 December 2026
+- The cozykoala bot, a Mirai variant, came back on 22 December with a new build. Paper: https://cybersecurity.acidripp.com/en/research/mirai-cozykoala-botnet/ . Both scanners now know:
+  - the SHA-256 of its four bots (ARM v5, ARM v7, MIPS in both byte orders) and of its download scripts `tftp.sh` and `ftpget.sh`, by name;
+  - its two new names, `yummycandybar.st` and `rudolphrescueshop.st`. The bot puts a new random label in front for every question, so the check matches whatever stands before them: in the hosts file, start-up entries, recent lookups (Windows) and the logs below. Block the whole domains, not single names;
+  - its control servers 193.160.32.188 (it answered as one on 24 December), 103.149.87.59, 103.146.123.215 and 195.85.115.115 (named in its DNS record and tried by the bot in our sealed lab; we have not seen them answer), and its download server 103.153.68.126.
+- The shell scanner also finds what the bot does on a device:
+  - a program started with the single word `telnet`, only together with a second sign: a folder malware writes to, a file named like the bot's downloads, a deleted file, or the name of a network tool that is not the program's own;
+  - TCP port 34942, which the bot holds so that only one copy runs: worth a look alone, a warning when the same program was started with `telnet` or has a connection on one of the bot's 24 control or 15 report ports;
+  - the download helpers `dlr.arm4`, `dlr.arm5`, `dlr.arm7`, `dlr.mips` and `dlr.mpsl`, its files in five more folders, a script that downloads one program per processor and starts it with `telnet`, and its commands in shell histories.
+- The Hagaseca Android worm: its control server moved to 213.177.179.173 on 23 December (`test.hagaseca.com`, port 443). Both scanners name it, and the old one, 82.147.84.96.
+- A camera attack of 23 December on TCP port 34567: a command sent to cameras and recorders. It mounts the network folder 185.81.115.158:/srv/nfs/share as `b` under `/var` and runs `b/d.sh`. The shell scanner finds that mount, any NFS mount on `/var/b`, `/var/b/d.sh` and the command in shell histories.
+- An SSH password guesser of 23 and 24 December: 20 addresses, four root passwords a session, one client fingerprint (HASSH `f02b0c4629050efa53687c1acd216b58`) and a different OpenSSH version claimed each time. Worth a look in Suricata, Zeek and Cowrie logs; the scanner says how many versions the same fingerprint claimed.
+- New: the scanners read what a network sensor, a firewall or a DNS server on the same machine recorded, for any device behind it. macOS and Linux: Suricata, Zeek, Snort, Cowrie, dnsmasq, Pi-hole, BIND, Unbound, ufw and the system log. Windows: Suricata, the Windows firewall log and the DNS server's debug log, when they are turned on. They look for the names, servers, `/dlr.` downloads and the camera attack's command above, and only count connections that go out to those servers, not scans that come in.
+- Fixed: a file named `.d` in a temporary folder is no longer reported on its name alone. A program or script with that name still is, and any `.d` beside the bot's other files.
+
 ## 1.6.0 - 23 December 2026
 - The cloud secret harvester (19 to 22 December): a tool on Google Cloud that reads exposed `.env` and `.git` files and signs in with the secrets from other addresses 19 minutes to 2 days later. Paper: https://cybersecurity.acidripp.com/en/research/malware-analysis/cloud-secret-harvester/ . Both scanners and the log check on the page now look for it. All of these are worth a look, not proof, except where a warning is named:
   - its names in web server logs, `PostureV3/1.0`, `ArchiveResearch/1.0` and `Kestrel/1.0` (the last only after a Chrome and Safari string: a web server and another company's crawler are called Kestrel too);
