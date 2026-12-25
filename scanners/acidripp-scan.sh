@@ -1669,6 +1669,7 @@ while IFS= read -r f; do
   if grep -q -i -E -e "$HVLIST2" "$f" 2>/dev/null; then
     N="$(awk '{ l = tolower($0) }
       l ~ /select table_schema, table_name from information_schema\.tables where table_schema not in \([^)]*\) limit 100([^0-9]|$)/ { at = NR; split("", s); k = 0; next }
+      l ~ /from information_schema\.tables/ { at = 0 }   # another list of tables: another program
       at && NR - at <= 200 && match(l, /select \* from ([^ ]*\.)?["`]?(users|payments|api_keys|sessions)["`]? limit 30([^0-9]|$)/) {
         t = substr(l, RSTART, RLENGTH); sub(/["`]? limit 30.*/, "", t); sub(/.*[ ."`]/, "", t)
         if (!(t in s)) { s[t] = 1; if (++k == 2) { c++; at = 0 } } }

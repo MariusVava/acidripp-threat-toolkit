@@ -1096,8 +1096,9 @@ $dbLogs = @(@($myDirs | ForEach-Object { Get-ChildItem -LiteralPath $_ -File -Fi
 foreach ($f in $dbLogs) {
   $DbRead++
   $at = 0; $seen = @{}; $n = 0
-  foreach ($m in @(Select-String -LiteralPath $f.FullName -Pattern $hvList2, $hvRows2)) {
+  foreach ($m in @(Select-String -LiteralPath $f.FullName -Pattern "from information_schema\.tables", $hvRows2)) {
     if ($m.Line -match $hvList2) { $at = $m.LineNumber; $seen = @{} }
+    elseif ($m.Line -match "from information_schema\.tables") { $at = 0 }   # another list of tables: another program
     elseif ($at -and $m.LineNumber - $at -le 200 -and $m.Line -match $hvRows2) {
       $seen[$Matches["t"].ToLowerInvariant()] = $true
       if ($seen.Count -eq 2) { $n++; $at = 0 }
