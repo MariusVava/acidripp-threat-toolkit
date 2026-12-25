@@ -1,5 +1,16 @@
 # Changes
 
+## 1.7.1 - 25 December 2026
+- The tool on Google Cloud that collects exposed secrets came back on 25 December with other statements. Paper: https://cybersecurity.acidripp.com/en/research/malware-analysis/cloud-secret-harvester/ . Both scanners now also know:
+  - two more of its names in web logs, `W10Audit/1.0` and `Kestrel/2.0` (the second only after a Chrome string, as it sends it);
+  - in PostgreSQL and MySQL logs that hold statements: the list of all tables with `LIMIT 100`, followed by `LIMIT 30` on at least two of the tables `users`, `payments`, `api_keys` and `sessions`. The list alone is not reported, other programs send it too;
+  - where the output of Redis MONITOR or a proxy's log is kept: one client that goes through databases 0 to 3 with `SCAN 0 COUNT 100` and then asks `INFO keyspace`.
+- It has used a secret almost six days after reading the file it stood in; the advice said two days.
+- Its git step now looks like an ordinary clone, so a log cannot tell it apart. A git token that stood in an exposed file must be withdrawn whatever the log shows.
+- Exploit attempts in web logs: MVPower video recorders, CVE-2016-20016 (`/shell?` with a download command), as the Mozi worm sent it on 25 December.
+- 162.248.101.86 and 162.248.101.93 are no longer described as not seen answering: on port 2086 the first has given a stand-in of ours orders of the cozykoala bot since 25 December, and the second answered a connection of ours with one on 24 December.
+- Tests: look-alikes first (other limits, other tables, a walk that skips a database or starts elsewhere, `/shell` without a download), then the recorded statements, two Redis clients at once among them.
+
 ## 1.7.0 - 24 December 2026
 - Attacks on video recorders on TCP port 34567 lead to a file share at 185.81.115.158. A script there, `d.sh`, starts two bots at once: a build of the cozykoala bot made for recorders, and KATARU, a DDoS bot Nozomi Networks described on 9 September 2026, here in a newer generation that calls itself `akataru`. Papers: https://cybersecurity.acidripp.com/en/research/mirai-cozykoala-botnet/ and https://cybersecurity.acidripp.com/en/research/malware-analysis/kataru-akataru-ddos-bot/ . Both scanners now know:
   - the SHA-256 of `d.sh` and of the four programs (each bot for ARM v5 and ARM v7), by name;

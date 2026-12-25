@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.7.0"
+VERSION="1.7.1"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -446,8 +446,8 @@ dogwofwof.st	one of the seven names the cozykoala bot's build for video recorder
 ihatecats.ch	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
 ihatekitty.com	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
 makka.ax	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
-162.248.101.86	a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)
-162.248.101.93	a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)
+162.248.101.86	a control server of the cozykoala bot (it has given a stand-in of ours orders since 25 December, on port 2086)
+162.248.101.93	a control server of the cozykoala bot (it answered a connection of ours with an order on 24 December, on port 2086)
 162.248.101.136	a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)
 107.150.98.56	a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)
 drisneycdn.com	the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name
@@ -1452,6 +1452,7 @@ HARV="$BASE/en/research/malware-analysis/cloud-secret-harvester/"   # used by th
 if [ -s "$WORK/web" ]; then
   cat > "$WORK/webfam" <<'EOF'
 CVE-2017-17215	Huawei HG532 router	/ctrlt/DeviceUpgrade_1
+CVE-2016-20016	MVPower video recorder	/shell\?[^ ]*(wget|tftp|curl|busybox)
 CVE-2018-10561	GPON router	/GponForm/diag_Form
 EDB-25978	Netgear DGN1000 router	/setup\.cgi\?next_file=
 D-Link-UPnP	D-Link router UPnP	/soap\.cgi\?service=WANIPConn1
@@ -1553,15 +1554,16 @@ EOF
     else look "$msg; none answered with success."; more "The kit tries one .NET build folder after another (x86, then amd64). Our page: $BASE/en/vulnerabilities/cve-2026-142748/"; fi
   fi
   # 1.6.0: the cloud secret harvester (19 to 22 December): it reads .env and .git files and signs in with the secrets
-  # hours later, from other addresses. Its names; "Kestrel/1.0" counts only after a Chrome string, as it sends it (a web
+  # hours later, from other addresses. Its names (W10Audit and Kestrel/2.0 since 1.7.1); Kestrel counts only after a Chrome string, as it sends it (a web
   # server and at least one company's crawler are called Kestrel too).
   awk -F '"' '{ n = "" } $6 ~ /compatible; PostureV3\/1\.0/ { n = "PostureV3/1.0" } $6 ~ /ArchiveResearch\/1\.0/ { n = "ArchiveResearch/1.0" }
-    $6 ~ /Chrome\/[0-9.]+ Safari\/[0-9.]+ Kestrel\/1\.0$/ { n = "Kestrel/1.0" }
+    $6 ~ /W10Audit\/1\.0/ { n = "W10Audit/1.0" }
+    $6 ~ /Chrome\/[0-9.]+ Safari\/[0-9.]+ Kestrel\/[12]\.0$/ { n = substr($6, length($6) - 10) }
     n != "" { split($1, a, " "); split($3, b, " "); c[n]++; if (!((n, a[1]) in s)) { s[n, a[1]] = 1; d[n]++ } if (b[1] ~ /^2/) g[n]++ }
     END { for (k in c) print k "\t" c[k] "\t" d[k] "\t" g[k] + 0 }' "$WORK/web" | sort > "$WORK/hvnames"
   while IFS="$TAB" read -r name n na good; do
     look "$n requests in the log carry the name $name, from $na addresses, $good answered with success. A tool on Google Cloud that collects exposed secrets sends this name."
-    more "Anyone can write a name, so this is worth a look, not proof. If a .env, .git or settings file was among the answers, replace every secret in it now: the tool signs in with them from other addresses, 19 minutes to 2 days later. Paper: $HARV"
+    more "Anyone can write a name, so this is worth a look, not proof. If a .env, .git or settings file was among the answers, replace every secret in it now: the tool signs in with them from other addresses, 19 minutes to almost 6 days later. Paper: $HARV"
   done < "$WORK/hvnames"
   # Its git step: info/refs, HEAD, info/refs, HEAD for one repository within seconds, and nothing else. A server that
   # speaks only git's plain file protocol is asked this way; requests refused with 401 come first and are left out.
@@ -1645,6 +1647,9 @@ for f in /var/log/mysql/*.log /var/log/mysql/*.err /var/log/mysqld.log /var/log/
 # LIMIT 400 (second form LIMIT 150), then rows of tables named api_keys and payments. Only a log that holds statements
 # shows them (log_statement in PostgreSQL, the general log in MySQL). No statement or table name is copied into the report.
 HVLIST="select table_schema, table_name from information_schema\.tables where (table_type ?= ?'base table' and )?table_schema not in \([^)]*\) limit (400|150)([^0-9]|\$)"
+# 1.7.1, its form of 25 December: LIMIT 100, then LIMIT 30 on tables named users, payments, api_keys and sessions. Many
+# programs send LIMIT 100, so only the list followed by at least two of those tables counts.
+HVLIST2="select table_schema, table_name from information_schema\.tables where table_schema not in \([^)]*\) limit 100([^0-9]|\$)"
 HVROWS="select \* from [^ ]*(api_keys|payments)[^ ]* limit (25|15)([^0-9]|\$)"
 while IFS= read -r f; do
   grep -q -F 'RECOVER_YOUR_DATA' "$f" 2>/dev/null && warn "$f mentions RECOVER_YOUR_DATA, the database the MySQL ransom bot creates for its note before it drops your tables."
@@ -1660,6 +1665,15 @@ while IFS= read -r f; do
       look "$f holds $N statements that list all tables with LIMIT 400 or LIMIT 150, worded as the tool that collects exposed secrets sends them after signing in with a password from a file."
       more "Worth a look, not proof: a program of yours can send the same. Check which address signed in just before. Paper: $HARV"
     fi
+  fi
+  if grep -q -i -E -e "$HVLIST2" "$f" 2>/dev/null; then
+    N="$(awk '{ l = tolower($0) }
+      l ~ /select table_schema, table_name from information_schema\.tables where table_schema not in \([^)]*\) limit 100([^0-9]|$)/ { at = NR; split("", s); k = 0; next }
+      at && NR - at <= 200 && match(l, /select \* from ([^ ]*\.)?["`]?(users|payments|api_keys|sessions)["`]? limit 30([^0-9]|$)/) {
+        t = substr(l, RSTART, RLENGTH); sub(/["`]? limit 30.*/, "", t); sub(/.*[ ."`]/, "", t)
+        if (!(t in s)) { s[t] = 1; if (++k == 2) { c++; at = 0 } } }
+      END { print c + 0 }' "$f" 2>/dev/null)"
+    [ "${N:-0}" -gt 0 ] 2>/dev/null && { warn "$f shows $N times a list of all tables with LIMIT 100, followed by LIMIT 30 on two or more tables named users, payments, api_keys or sessions: the statements the tool that collects exposed secrets has sent since 25 December, after it signed in with a password from a file."; more "Unless a program of yours sends exactly these, change every database password and every key in those tables, and close the database to the internet. Paper: $HARV"; }
   fi
 done < "$WORK/dblogs"
 for d in /var/lib/mysql /var/lib/mariadb /usr/local/var/mysql /opt/homebrew/var/mysql; do
@@ -1686,6 +1700,16 @@ for f in /var/log/redis/*.log /usr/local/var/log/redis.log /opt/homebrew/var/log
       if (l == w[i + 1]) { i++; if (i == m) { c++; i = 0 } } else i = (l == w[1]) ? 1 : 0 }
     END { print c + 0 }' "$f" 2>/dev/null)"
   [ "${N:-0}" -gt 0 ] 2>/dev/null && { look "$f shows nine SCAN searches in a fixed order (secret, token, key, pass, env, aws, stripe, oauth, config), $N times: how the tool that collects exposed secrets looks through a Redis it signed in to."; more "If that was not yours, change the Redis password and every secret stored in it, and close Redis to the internet. Paper: $HARV"; }
+  # 1.7.1, its form of 25 December: databases 0 to 3, each searched with SCAN 0 COUNT 100, then INFO keyspace, from one
+  # client. What it reads in between is passed over.
+  N="$(awk '{ l = tolower($0); gsub(/"/, "", l); sub(/[ \r]+$/, "", l) }
+    l !~ /(select [0-9]+|scan 0 count 100|info keyspace)$/ { next }
+    { k = ""; if (match(l, /\[[0-9]+ [^]]*\]/)) { k = substr(l, RSTART, RLENGTH); sub(/^\[[0-9]+ /, "", k) } }
+    l ~ /info keyspace$/ { if (st[k] == 8) c++; st[k] = 0; next }
+    l ~ /scan 0 count 100$/ { st[k] = (st[k] % 2 == 1) ? st[k] + 1 : 0; next }
+    { sub(/.*select /, "", l); st[k] = (l == "0") ? 1 : (st[k] > 0 && st[k] == 2 * l && l <= 3) ? st[k] + 1 : 0 }
+    END { print c + 0 }' "$f" 2>/dev/null)"
+  [ "${N:-0}" -gt 0 ] 2>/dev/null && { look "$f shows one client going through Redis databases 0, 1, 2 and 3 with SCAN 0 COUNT 100 and then asking INFO keyspace, $N times: how the tool that collects exposed secrets has read a Redis since 25 December."; more "If that was not yours, change the Redis password and every secret stored in it, and close Redis to the internet. Paper: $HARV"; }
 done
 : > "$WORK/vnclogs"
 for f in /root/.vnc/*.log /home/*/.vnc/*.log "$HOME/.vnc/"*.log /var/log/x11vnc*.log /var/log/vncserver*.log; do [ -r "$f" ] && echo "$f" >> "$WORK/vnclogs"; done

@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.7.0"
+$Version = "1.7.1"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -346,8 +346,8 @@ $Named = @{
   "ihatecats.ch" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
   "ihatekitty.com" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
   "makka.ax" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
-  "162.248.101.86" = "a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)"
-  "162.248.101.93" = "a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)"
+  "162.248.101.86" = "a control server of the cozykoala bot (it has given a stand-in of ours orders since 25 December, on port 2086)"
+  "162.248.101.93" = "a control server of the cozykoala bot (it answered a connection of ours with an order on 24 December, on port 2086)"
   "162.248.101.136" = "a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)"
   "107.150.98.56" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)"
   "drisneycdn.com" = "the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name"
@@ -906,7 +906,7 @@ if ($IsAdmin) {
 $Harv = "$Base/en/research/malware-analysis/cloud-secret-harvester/"
 if ($WebLines.Count -gt 0) {
   $fam = @(
-    @("CVE-2017-17215", "Huawei HG532 router", "/ctrlt/DeviceUpgrade_1"), @("CVE-2018-10561", "GPON router", "/GponForm/diag_Form"),
+    @("CVE-2017-17215", "Huawei HG532 router", "/ctrlt/DeviceUpgrade_1"), @("CVE-2016-20016", "MVPower video recorder", "/shell\?[^ ]*(wget|tftp|curl|busybox)"), @("CVE-2018-10561", "GPON router", "/GponForm/diag_Form"),
     @("EDB-25978", "Netgear DGN1000 router", "/setup\.cgi\?next_file="), @("D-Link-UPnP", "D-Link router UPnP", "/soap\.cgi\?service=WANIPConn1"),
     @("CVE-2016-10372", "Eir D1000 router (TR-064)", "/UD/act\?1"), @("DVR-language", "CCTV recorder 'language' injection", "/language/[A-Za-z]+(\$|%24)(\{|%7[Bb])IFS"),
     @("Mozi", "Mozi bot download", "Mozi\.[am7]"), @("Boa-formSysCmd", "Realtek Boa router panel (dvrHelper / jkl bot)", "/boaform/admin/form"),
@@ -990,7 +990,7 @@ if ($WebLines.Count -gt 0) {
     } else { Look "$nkText; none answered with success."; More "The kit tries one .NET build folder after another (x86, then amd64). Our page: $Base/en/vulnerabilities/cve-2026-142748/" }
   }
   # 1.6.0: the cloud secret harvester (19 to 22 December): it reads .env and .git files and signs in with the secrets
-  # hours later, from other addresses. Its names (IIS writes a blank as +); "Kestrel/1.0" counts only after a Chrome
+  # hours later, from other addresses. Its names (IIS writes a blank as +; W10Audit and Kestrel/2.0 since 1.7.1); Kestrel counts only after a Chrome
   # string, as it sends it (a web server and at least one company's crawler are called Kestrel too). Its git step:
   # info/refs, HEAD, info/refs, HEAD for one repository within 10 seconds and nothing else (401 answers left out). Its
   # registry step: /v2/_catalog, then /v2/; Docker and other clients ask for /v2/ first.
@@ -999,7 +999,8 @@ if ($WebLines.Count -gt 0) {
     $name = ""
     if ($w[5].Contains("PostureV3/1.0")) { if ($w[5] -match "compatible;[+ ]PostureV3/1\.0") { $name = "PostureV3/1.0" } }
     elseif ($w[5].Contains("ArchiveResearch/1.0")) { $name = "ArchiveResearch/1.0" }
-    elseif ($w[5].EndsWith("Kestrel/1.0")) { if ($w[5] -match "Chrome/[0-9.]+[+ ]Safari/[0-9.]+[+ ]Kestrel/1\.0$") { $name = "Kestrel/1.0" } }
+    elseif ($w[5].Contains("W10Audit/1.0")) { $name = "W10Audit/1.0" }
+    elseif ($w[5].EndsWith("Kestrel/1.0") -or $w[5].EndsWith("Kestrel/2.0")) { if ($w[5] -match "Chrome/[0-9.]+[+ ]Safari/[0-9.]+[+ ](Kestrel/[12]\.0)$") { $name = $Matches[1] } }
     if ($name) {
       if (-not $hvName.ContainsKey($name)) { $hvName[$name] = @{ n = 0; good = 0; ips = @{} } }
       $hvName[$name].n++; $hvName[$name].ips[$w[0]] = $true; if ($w[3].StartsWith("2")) { $hvName[$name].good++ }
@@ -1027,7 +1028,7 @@ if ($WebLines.Count -gt 0) {
   }
   foreach ($k in @($hvName.Keys | Sort-Object)) {
     Look "$($hvName[$k].n) requests in the log carry the name $k, from $($hvName[$k].ips.Count) addresses, $($hvName[$k].good) answered with success. A tool on Google Cloud that collects exposed secrets sends this name."
-    More "Anyone can write a name, so this is worth a look, not proof. If a .env, .git or settings file was among the answers, replace every secret in it now: the tool signs in with them from other addresses, 19 minutes to 2 days later. Paper: $Harv"
+    More "Anyone can write a name, so this is worth a look, not proof. If a .env, .git or settings file was among the answers, replace every secret in it now: the tool signs in with them from other addresses, 19 minutes to almost 6 days later. Paper: $Harv"
   }
   if ($hvGit.Count -gt 0) { Look "$($hvGit.Count) addresses asked this git server for info/refs and HEAD of one repository, twice within 10 seconds, and took nothing else: the way the tool that collects exposed secrets tries a stolen git token."; More "Worth a look, not proof: a script of yours can do the same. If you do not know the address, withdraw the token it used. Paper: $Harv" }
   if ($hvReg.Count -gt 0) { Look "$($hvReg.Count) addresses asked this container registry for the list of all images (/v2/_catalog) and only then for /v2/: the order in which the tool that collects exposed secrets tries a stolen registry login. Docker asks for /v2/ first."; More "Worth a look, not proof. If you do not know the address, change the registry password and check which images hold secrets. Paper: $Harv" }
@@ -1087,9 +1088,25 @@ if ($WebLines.Count -gt 0) {
 $DbRead = 0
 $hvList = "select table_schema, table_name from information_schema\.tables where (table_type ?= ?'base table' and )?table_schema not in \([^)]*\) limit (400|150)([^0-9]|$)"
 $hvRows = "select \* from [^ ]*(api_keys|payments)[^ ]* limit (25|15)([^0-9]|$)"
+# 1.7.1, its form of 25 December: LIMIT 100, then LIMIT 30 on tables named users, payments, api_keys and sessions. Many
+# programs send LIMIT 100, so only the list followed by at least two of those tables counts.
+$hvList2 = "select table_schema, table_name from information_schema\.tables where table_schema not in \([^)]*\) limit 100([^0-9]|$)"
+$hvRows2 = "select \* from ([^ ]*\.)?[`"``]?(?<t>users|payments|api_keys|sessions)[`"``]? limit 30([^0-9]|$)"
 $dbLogs = @(@($myDirs | ForEach-Object { Get-ChildItem -LiteralPath $_ -File -Filter "*.log" }) + @(Get-ChildItem -Path "C:\Program Files\PostgreSQL\*\data\log\*.log", "C:\Program Files\PostgreSQL\*\data\pg_log\*.log" -File) | Where-Object { $_ } | Sort-Object LastWriteTime -Descending | Select-Object -First 30)
 foreach ($f in $dbLogs) {
   $DbRead++
+  $at = 0; $seen = @{}; $n = 0
+  foreach ($m in @(Select-String -LiteralPath $f.FullName -Pattern $hvList2, $hvRows2)) {
+    if ($m.Line -match $hvList2) { $at = $m.LineNumber; $seen = @{} }
+    elseif ($at -and $m.LineNumber - $at -le 200 -and $m.Line -match $hvRows2) {
+      $seen[$Matches["t"].ToLowerInvariant()] = $true
+      if ($seen.Count -eq 2) { $n++; $at = 0 }
+    }
+  }
+  if ($n -gt 0) {
+    Warn "$($f.FullName) shows $n times a list of all tables with LIMIT 100, followed by LIMIT 30 on two or more tables named users, payments, api_keys or sessions: the statements the tool that collects exposed secrets has sent since 25 December, after it signed in with a password from a file."
+    More "Unless a program of yours sends exactly these, change every database password and every key in those tables, and close the database to the internet. Paper: $Harv"
+  }
   $n = @(Select-String -LiteralPath $f.FullName -Pattern $hvList).Count
   if ($n -eq 0) { continue }
   $r = @(Select-String -LiteralPath $f.FullName -Pattern $hvRows).Count
@@ -1111,6 +1128,17 @@ foreach ($f in @(Get-ChildItem -Path "C:\Program Files\Redis\*", "C:\Program Fil
     if ($word -eq $scanWords[$i]) { $i++; if ($i -eq $scanWords.Count) { $n++; $i = 0 } } elseif ($word -eq $scanWords[0]) { $i = 1 } else { $i = 0 }
   }
   if ($n -gt 0) { Look "$($f.FullName) shows nine SCAN searches in a fixed order (secret, token, key, pass, env, aws, stripe, oauth, config), $n times: how the tool that collects exposed secrets looks through a Redis it signed in to."; More "If that was not yours, change the Redis password and every secret stored in it, and close Redis to the internet. Paper: $Harv" }
+  # 1.7.1, its form of 25 December: databases 0 to 3, each searched with SCAN 0 COUNT 100, then INFO keyspace, from one client.
+  $st = @{}; $n = 0
+  foreach ($m in @(Select-String -LiteralPath $f.FullName -Pattern '(?:"?(?<sel>select)"? "?(?<db>[0-9]+)"?|"?(?<scan>scan)"? "?0"? "?count"? "?100"?|"?(?<info>info)"? "?keyspace"?)\s*$')) {
+    $g = $m.Matches[0].Groups; $k = if ($m.Line -match "\[[0-9]+ ([^\]]*)\]") { $Matches[1] } else { "-" }
+    $now = if ($st.ContainsKey($k)) { $st[$k] } else { 0 }
+    if ($g["info"].Success) { if ($now -eq 8) { $n++ }; $st[$k] = 0 }
+    elseif ($g["scan"].Success) { $st[$k] = if ($now % 2 -eq 1) { $now + 1 } else { 0 } }
+    elseif ($g["db"].Value -eq "0") { $st[$k] = 1 }
+    else { $st[$k] = if ($now -gt 0 -and "$($now / 2)" -eq $g["db"].Value -and $now -le 6) { $now + 1 } else { 0 } }
+  }
+  if ($n -gt 0) { Look "$($f.FullName) shows one client going through Redis databases 0, 1, 2 and 3 with SCAN 0 COUNT 100 and then asking INFO keyspace, $n times: how the tool that collects exposed secrets has read a Redis since 25 December."; More "If that was not yours, change the Redis password and every secret stored in it, and close Redis to the internet. Paper: $Harv" }
 }
 # 1.6.1: what Suricata, the Windows firewall or the Windows DNS server on this machine recorded about cozykoala, Hagaseca, the
 # camera attack and the SSH password guesser of 23 December, for any device behind it. The firewall and the DNS server
