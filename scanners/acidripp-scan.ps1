@@ -906,7 +906,7 @@ if ($IsAdmin) {
 $Harv = "$Base/en/research/malware-analysis/cloud-secret-harvester/"
 if ($WebLines.Count -gt 0) {
   $fam = @(
-    @("CVE-2017-17215", "Huawei HG532 router", "/ctrlt/DeviceUpgrade_1"), @("CVE-2016-20016", "MVPower video recorder", "/shell\?[^ ]*(wget|tftp|curl|busybox)"), @("CVE-2018-10561", "GPON router", "/GponForm/diag_Form"),
+    @("CVE-2017-17215", "Huawei HG532 router", "/ctrlt/DeviceUpgrade_1"), @("CVE-2016-20016", "MVPower video recorder", "(^| )/shell\?[^ ]*(wget|tftp|curl|busybox)"), @("CVE-2018-10561", "GPON router", "/GponForm/diag_Form"),
     @("EDB-25978", "Netgear DGN1000 router", "/setup\.cgi\?next_file="), @("D-Link-UPnP", "D-Link router UPnP", "/soap\.cgi\?service=WANIPConn1"),
     @("CVE-2016-10372", "Eir D1000 router (TR-064)", "/UD/act\?1"), @("DVR-language", "CCTV recorder 'language' injection", "/language/[A-Za-z]+(\$|%24)(\{|%7[Bb])IFS"),
     @("Mozi", "Mozi bot download", "Mozi\.[am7]"), @("Boa-formSysCmd", "Realtek Boa router panel (dvrHelper / jkl bot)", "/boaform/admin/form"),

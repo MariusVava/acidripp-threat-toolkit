@@ -1452,7 +1452,7 @@ HARV="$BASE/en/research/malware-analysis/cloud-secret-harvester/"   # used by th
 if [ -s "$WORK/web" ]; then
   cat > "$WORK/webfam" <<'EOF'
 CVE-2017-17215	Huawei HG532 router	/ctrlt/DeviceUpgrade_1
-CVE-2016-20016	MVPower video recorder	/shell\?[^ ]*(wget|tftp|curl|busybox)
+CVE-2016-20016	MVPower video recorder	(^| )/shell\?[^ ]*(wget|tftp|curl|busybox)
 CVE-2018-10561	GPON router	/GponForm/diag_Form
 EDB-25978	Netgear DGN1000 router	/setup\.cgi\?next_file=
 D-Link-UPnP	D-Link router UPnP	/soap\.cgi\?service=WANIPConn1

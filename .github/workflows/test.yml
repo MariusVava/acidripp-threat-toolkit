@@ -1014,11 +1014,13 @@ jobs:
         run: |
           # As in the Linux and macOS job: look-alikes first, then the recorded statements.
           $iis = "C:\inetpub\logs\LogFiles\W3SVC1"; $pg = "C:\Program Files\PostgreSQL\17\data\log"; $my = "C:\ProgramData\MySQL\MySQL Server 8.0\Data"; $rd = "C:\Program Files\Redis\Logs"
-          New-Item -ItemType Directory -Force $iis, $pg, $my, $rd | Out-Null
+          New-Item -ItemType Directory -Force off171, $iis, $pg, $my, $rd | Out-Null
+          Get-Content off\indicators.tsv -Encoding UTF8 | Where-Object { $_ -notmatch 'CVE-2016-20016' } | Set-Content off171\indicators.tsv -Encoding UTF8
+          Copy-Item off\addresses.txt off171\
           Set-Content "$iis\u_ex171.log" @(
             '#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken',
             '2026-12-25 06:45:52 10.0.0.1 GET /shell theme=dark 443 - 198.51.100.20 Mozilla/5.0 - 200 0 0 5',
-            '2026-12-25 06:45:52 10.0.0.1 GET /docs/shell - 443 - 198.51.100.20 curl/8.5.0 - 200 0 0 5',
+            '2026-12-25 06:45:52 10.0.0.1 GET /docs/shell q=wget 443 - 198.51.100.20 curl/8.5.0 - 200 0 0 5',
             '2026-12-25 06:45:52 10.0.0.1 GET / - 443 - 198.51.100.21 Kestrel/2.0 - 200 0 0 5',
             '2026-12-25 06:45:52 10.0.0.1 GET / - 443 - 198.51.100.21 W10AuditTool/3 - 200 0 0 5')
           Set-Content "$pg\pg171.log" @(
@@ -1096,7 +1098,7 @@ jobs:
             '1787639302.000000 [3 192.0.2.154:1] "INFO" "keyspace"')
           $quiet = @($env:QUIET_171 -split "`n" | Where-Object { $_ })
           foreach ($ps in "powershell", "pwsh") {
-            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off171 -NoReport
             if (-not ($out -match "^== Summary ==$")) { Write-Host "The scan did not finish under $ps."; exit 1 }
             $bad = @($quiet | Where-Object { $out -match [Regex]::Escape($_) })
             if ($bad.Count) { Write-Host "Found on ordinary traffic under ${ps}: $($bad -join ' | ')"; exit 1 }
@@ -1158,7 +1160,7 @@ jobs:
             '1787639302.000000 [3 192.0.2.141:40100] "INFO" "keyspace"',
             '1787639302.000000 [3 192.0.2.142:40200] "INFO" "keyspace"')
           foreach ($ps in "powershell", "pwsh") {
-            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off -NoReport
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off171 -NoReport
             $out | Where-Object { $_ -match "carry the name|CVE-2016-20016|LIMIT 100|Redis databases" }
             $miss = @($env:NEW_CHECKS_171 -split "`n" | Where-Object { $_ } | Where-Object { -not ($out -match [Regex]::Escape($_)) })
             if ($miss.Count) { Write-Host "Missing under ${ps}: $($miss -join ' | ')"; exit 1 }
@@ -1892,10 +1894,12 @@ jobs:
       - name: 1.7.1 checks fire, and ordinary traffic stays quiet
         run: |
           # Look-alikes first, none may count; then the same logs with the recorded statements, from documentation addresses.
+          # The live list may or may not carry the new exploit; the scanner's own check must answer either way.
+          mkdir -p off171; grep -v 'CVE-2016-20016' off/indicators.tsv > off171/indicators.tsv; cp off/addresses.txt off171/
           sudo mkdir -p /var/log/nginx /var/log/mysql /var/log/postgresql /var/log/redis
           sudo tee /var/log/nginx/access171.log >/dev/null <<'EOF'
           198.51.100.20 - - [25/Dec/2026:06:45:52 +0000] "GET /shell?theme=dark HTTP/1.1" 200 10 "-" "Mozilla/5.0"
-          198.51.100.20 - - [25/Dec/2026:06:45:52 +0000] "GET /docs/shell HTTP/1.1" 200 10 "-" "curl/8.5.0"
+          198.51.100.20 - - [25/Dec/2026:06:45:52 +0000] "GET /docs/shell?q=wget HTTP/1.1" 200 10 "-" "curl/8.5.0"
           198.51.100.21 - - [25/Dec/2026:06:45:52 +0000] "GET / HTTP/1.1" 200 10 "-" "Kestrel/2.0"
           198.51.100.21 - - [25/Dec/2026:06:45:52 +0000] "GET / HTTP/1.1" 200 10 "-" "W10AuditTool/3"
           EOF
@@ -1974,7 +1978,7 @@ jobs:
           1787639302.000000 [3 192.0.2.154:1] "GET" "config:1"
           1787639302.000000 [3 192.0.2.154:1] "INFO" "keyspace"
           EOF
-          out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off171 --no-report)"
           printf '%s\n' "$out" | grep -q -x '== Summary ==' || { echo "The scan did not finish."; exit 1; }
           printf '%s\n' "$QUIET_171" | while IFS= read -r n; do
             [ -n "$n" ] || continue
@@ -2042,11 +2046,11 @@ jobs:
           1787639302.000000 [3 192.0.2.142:40200] "INFO" "keyspace"
           EOF
           check() { printf '%s\n' "$NEW_CHECKS_171" | while IFS= read -r n; do [ -n "$n" ] || continue; printf '%s' "$1" | grep -q -F -- "$n" || { echo "Missing ($2): $n"; exit 1; }; done; }
-          out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off171 --no-report)"
           printf '%s\n' "$out" | grep -E 'carry the name|CVE-2016-20016|LIMIT 100|Redis databases' || true
           check "$out" sh
           if [ "$(uname)" = Linux ]; then
-            out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off --no-report)"
+            out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off171 --no-report)"
             check "$out" busybox
           fi
       - name: Report file written
