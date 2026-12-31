@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.7.2"
+VERSION="1.7.3"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -1834,9 +1834,9 @@ while IFS= read -r f; do
         if (c && NF > 3) v = $c
         else if ((i = index($0, "\"client\":"))) { v = substr($0, i); if ((j = index(v, "\"server\":"))) v = substr(v, 1, j - 1) }
         if (match(v, /OpenSSH_[0-9]+\.[0-9]+(p[0-9]+)?/)) print substr(v, RSTART, RLENGTH) }' "$f" 2>/dev/null | sort -u | wc -l | tr -d ' ')"
-    look "$f has $N SSH connections with the client fingerprint (HASSH) $ROTHASSH: the password guesser that tried four root passwords a session on our decoy on 23 and 24 December, from 20 addresses. Since 26 December the same fingerprint belongs to a program that, once signed in, runs 29 numbered checks in one command to tell a real server from a decoy."
-    [ "${V:-0}" -lt 2 ] || more "Here the same fingerprint claims to be $V different versions of OpenSSH, as that tool does."
-    more "Worth a look, not proof. Check whether those addresses signed in (above) and use keys instead of passwords for root."
+    look "$f has $N SSH connections with the client fingerprint (HASSH) $ROTHASSH. Two visitors of our decoy had it in December: a password guesser, and a program that signs in and runs 29 numbered checks to tell a real server from a decoy. Many other programs have it too."
+    [ "${V:-0}" -lt 2 ] || more "Here the same fingerprint claims to be $V different versions of OpenSSH, as those two do. A real OpenSSH does not."
+    more "The fingerprint names an SSH library and its settings, not one tool: do not block on it alone. Check whether those addresses signed in (above) and use keys instead of passwords for root. Paper: $BASE/en/research/malware-analysis/ssh-honeypot-detector/"
   fi
 done < "$WORK/netlogs"
 # 1.7.2: the check for CVE-2026-93616 on Check Point management servers (29 December, TCP 19009), in web server, proxy and

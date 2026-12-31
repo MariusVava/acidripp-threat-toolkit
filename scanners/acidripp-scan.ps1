@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.7.2"
+$Version = "1.7.3"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -1254,9 +1254,9 @@ foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\S
   $hs = @($lines | Where-Object { $_.Contains($rotHassh) })
   if ($hs.Count -gt 0) {
     $v = @($hs | ForEach-Object { $i = $_.IndexOf('"client":'); if ($i -ge 0) { $c = $_.Substring($i); $j = $c.IndexOf('"server":'); if ($j -gt 0) { $c = $c.Substring(0, $j) }; if ($c -match "OpenSSH_[0-9]+\.[0-9]+(p[0-9]+)?") { $matches[0] } } } | Sort-Object -Unique).Count
-    Look "$log has $($hs.Count) SSH connections with the client fingerprint (HASSH) ${rotHassh}: the password guesser that tried four root passwords a session on our decoy on 23 and 24 December, from 20 addresses. Since 26 December the same fingerprint belongs to a program that, once signed in, runs 29 numbered checks in one command to tell a real server from a decoy."
-    if ($v -ge 2) { More "Here the same fingerprint claims to be $v different versions of OpenSSH, as that tool does." }
-    More "Worth a look, not proof. Check whether those addresses signed in and use keys instead of passwords."
+    Look "$log has $($hs.Count) SSH connections with the client fingerprint (HASSH) ${rotHassh}. Two visitors of our decoy had it in December: a password guesser, and a program that signs in and runs 29 numbered checks to tell a real server from a decoy. Many other programs have it too."
+    if ($v -ge 2) { More "Here the same fingerprint claims to be $v different versions of OpenSSH, as those two do. A real OpenSSH does not." }
+    More "The fingerprint names an SSH library and its settings, not one tool: do not block on it alone. Check whether those addresses signed in and use keys instead of passwords. Paper: $Base/en/research/malware-analysis/ssh-honeypot-detector/"
   }
 }
 # PowerShell's command history: commands ending in echo ___DONE_<number>___, the end-of-output marker of the AI agent

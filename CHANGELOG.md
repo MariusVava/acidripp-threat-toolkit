@@ -1,5 +1,8 @@
 # Changes
 
+## 1.7.3 - 31 December 2026
+- Correction: the SSH client fingerprint (HASSH) `f02b0c4629050efa53687c1acd216b58` does not name one tool. Public honeypot statistics show it in millions of events a month. Both scanners now say so and advise against blocking on it alone. The numbered markers `__SSHB_<number>__` remain the sign of the program that tells real servers from decoys. Paper: https://cybersecurity.acidripp.com/en/research/malware-analysis/ssh-honeypot-detector/
+
 ## 1.7.2 - 31 December 2026
 - Botnet servers, in both scanners:
   - three more control servers of the cozykoala bot, which gave a stand-in of ours orders between 26 and 31 December: 103.163.215.1 (port 5060), 103.163.215.109 (port 16385) and 162.248.101.77 (ports 6881 and 8008);
