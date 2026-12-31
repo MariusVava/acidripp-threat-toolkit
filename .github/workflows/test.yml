@@ -325,6 +325,45 @@ env:
     CVE-2016-20016
     followed by LIMIT 30
     going through Redis databases
+  # 1.7.2: servers that gave orders at the end of December (cozykoala, KATARU), the check for CVE-2026-93616 on Check Point
+  # management servers, back doors on FreePBX panels, tables copied out of PostgreSQL, and the numbered checks after a sign-in.
+  NEW_CHECKS_172: |
+    eve.json shows 1 connections to 103.163.215.1, a control server of the cozykoala bot (it gave a stand-in of ours orders
+    eve.json shows 1 connections to 103.163.215.109, a control server of the cozykoala bot (it gave a stand-in of ours orders
+    eve.json shows 1 connections to 162.248.101.77, a control server of the cozykoala bot (it gave a stand-in of ours orders
+    103.146.123.215, a control server of the cozykoala bot (it gave a stand-in of ours orders on 25 December, on port 8443)
+    162.248.101.93, a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2086, 5555, 6969 and 8080)
+    38.134.148.245, an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders
+    82.27.100.199, an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders
+    by TFTP (UDP 69); it gave a stand-in of ours orders
+    172.log shows 3 requests for /cpmws/UpgradeSvcRemote from 2 public addresses, 1 answered with success: a check for CVE-2026-93616
+    2 of them carry the name scanp/1.0 or hv-cpm-chain
+    eve.json shows 1 requests for /cpmws/UpgradeSvcRemote from 1 public addresses, 0 answered with success
+    1 of 3 requests for graph.php or phpversions.php
+    LOOK  @pg172a.log holds 2 statements that copy a table out with exactly LIMIT 50001
+    WARN  @pg172b.log holds 3 statements that copy 2 different tables out with exactly LIMIT 50001
+    runs 29 numbered checks in one command
+  # The shell scanner only: Asterisk, the planted files, Zeek and proxy logs, and the markers of the numbered checks.
+  NEW_CHECKS_172_UNIX: |
+    http.log shows 1 requests for /cpmws/UpgradeSvcRemote from 1 public addresses, 1 answered with success
+    /var/log/squid/access.log shows 1 requests for /cpmws/UpgradeSvcRemote from 1 public addresses, 0 answered with success
+    /var/log/haproxy.log shows 1 requests for /cpmws/UpgradeSvcRemote from 1 public addresses, 1 answered with success
+    Asterisk's logs show manager sign-ins (TCP 5038) from 2 public addresses: 198.51.100.61, 198.51.100.62.
+    Asterisk's manager (TCP 5038) is set to answer on every address of this machine (/etc/asterisk/manager.conf), and 2 of its accounts
+    /var/www/html/_asterisk/graph.php exists
+    /var/www/html/assets/phpversions.php exists
+    a program that ran numbered checks, each between the markers __SSHB_<number>__
+    /var/log/audit/audit.log shows a program that ran numbered checks
+    cowrie.json shows numbered checks between the markers __SSHB_<number>__ from 1 addresses
+  QUIET_172: |
+    CVE-2026-93616
+    FreePBX file by that name
+    Asterisk's
+    LIMIT 50001
+    __SSHB_
+    103.163.215.1
+    162.248.101.77
+    secret-172
 jobs:
   windows:
     runs-on: windows-latest
@@ -1166,6 +1205,90 @@ jobs:
             if ($miss.Count) { Write-Host "Missing under ${ps}: $($miss -join ' | ')"; exit 1 }
           }
           exit 0
+      - name: 1.7.2 checks fire and ordinary traffic stays quiet, Windows PowerShell 5.1 and PowerShell 7
+        shell: powershell
+        run: |
+          # As in the Linux and macOS job: look-alikes first, then the recorded requests and statements.
+          $iis = "C:\inetpub\logs\LogFiles\W3SVC1"; $pg = "C:\Program Files\PostgreSQL\17\data\log"; $su = "C:\Program Files\Suricata\log"
+          New-Item -ItemType Directory -Force off172, $iis, $pg, $su | Out-Null
+          Get-Content off\indicators.tsv -Encoding UTF8 | Where-Object { $_ -notmatch '103\.163\.215\.1|162\.248\.101\.77|103\.146\.123\.215|162\.248\.101\.93|38\.134\.148\.245|82\.27\.100\.199|72\.56\.52\.9|CVE-2026-93616' } | Set-Content off172\indicators.tsv -Encoding UTF8
+          Copy-Item off\addresses.txt off172\
+          Set-Content "$iis\u_ex172.log" @(
+            '#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken',
+            '2026-12-31 06:00:00 10.0.0.1 GET /docs/cpmws/UpgradeSvcRemote - 443 - 198.51.100.30 Mozilla/5.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 GET /search q=/cpmws/UpgradeSvcRemote 443 - 198.51.100.30 Mozilla/5.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 GET /cpmws/UpgradeSvcRemoteHelp.html - 443 - 198.51.100.30 Mozilla/5.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 POST /cpmws/UpgradeSvcRemote - 443 - 10.0.0.5 Java/17.0.9 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 POST /cpmws/UpgradeSvcRemote - 443 - 100.64.7.7 Java/17.0.9 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 GET / - 443 - 198.51.100.31 scanp/1.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 GET /charts/graph.php id=4 443 - 198.51.100.32 Mozilla/5.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 GET /assets/js/graph.php - 443 - 198.51.100.32 Mozilla/5.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 GET /assets/graph.php.txt - 443 - 198.51.100.32 Mozilla/5.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 GET /admin/views/config.php - 443 - 198.51.100.32 Mozilla/5.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 GET /admin/assets/js/views/login.js - 443 - 198.51.100.32 Mozilla/5.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 POST /digium_phones/ajax.php - 443 - 198.51.100.32 Mozilla/5.0 - 200 0 0 5')
+          Set-Content "$su\eve.json" @(
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"http","src_ip":"10.0.0.5","dest_ip":"192.0.2.9","dest_port":19009,"http":{"hostname":"192.0.2.9","url":"/cpmws/UpgradeSvcRemote","http_user_agent":"Java/17.0.9","http_method":"POST","status":200}}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"http","src_ip":"198.51.100.30","dest_ip":"192.0.2.9","dest_port":19009,"http":{"hostname":"192.0.2.9","url":"/docs/cpmws/UpgradeSvcRemote","http_user_agent":"scanp/1.0","http_method":"POST","status":200}}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"alert","src_ip":"198.51.100.42","dest_ip":"192.0.2.9","dest_port":19009,"http":{"hostname":"192.0.2.9","url":"/cpmws/UpgradeSvcRemote","http_user_agent":"scanp/1.0","http_method":"POST","status":404}}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.100","dest_port":5060}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.10","dest_port":5060}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.7","dest_port":6881}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"103.163.215.109","dest_ip":"192.0.2.9","dest_port":23}')
+          Set-Content "$pg\pg172.log" @(
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50000) TO STDOUT WITH CSV HEADER',
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 500010) TO STDOUT WITH CSV HEADER',
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50001) TO STDOUT WITH CSV',
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: SELECT * FROM "public"."secret-172" LIMIT 50001',
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY public.secret_172 TO STDOUT WITH CSV HEADER',
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" ) TO STDOUT WITH CSV HEADER')
+          Add-Content C:\Windows\System32\drivers\etc\hosts "`n103.163.215.11 printer172"   # an address that only begins like one of the servers
+          $quiet = @($env:QUIET_172 -split "`n" | Where-Object { $_ })
+          foreach ($ps in "powershell", "pwsh") {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off172 -NoReport
+            if (-not ($out -match "^== Summary ==$")) { Write-Host "The scan did not finish under $ps."; exit 1 }
+            $bad = @($quiet | Where-Object { $out -match [Regex]::Escape($_) })
+            if ($bad.Count) { Write-Host "Found on ordinary traffic under ${ps}: $($bad -join ' | ')"; exit 1 }
+          }
+          Add-Content "$iis\u_ex172.log" @(
+            '2026-12-31 06:00:00 10.0.0.1 GET /_asterisk/graph.php - 443 - 198.51.100.41 Mozilla/5.0 - 404 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 GET /recordings/graph.php - 443 - 198.51.100.41 Mozilla/5.0 - 404 0 0 5')
+          foreach ($ps in "powershell", "pwsh") {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off172 -NoReport
+            if (-not ($out -match "^  info  2 requests in the log ask for graph.php or phpversions.php")) { Write-Host "Missing under ${ps}: the information line for back doors only asked for"; exit 1 }
+          }
+          Add-Content "$iis\u_ex172.log" @(
+            '2026-12-31 06:00:00 10.0.0.1 GET /assets/phpversions.php - 443 - 198.51.100.41 Mozilla/5.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 POST /cpmws/UpgradeSvcRemote - 443 - 198.51.100.42 scanp/1.0 - 200 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 POST /cpmws/UpgradeSvcRemote - 443 - 198.51.100.42 hv-cpm-chain - 404 0 0 5',
+            '2026-12-31 06:00:00 10.0.0.1 POST /cpmws/UpgradeSvcRemote - 443 - 198.51.100.43 curl/8.5.0 - 404 0 0 5')
+          Add-Content "$su\eve.json" @(
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.1","dest_port":5060}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.109","dest_port":16385}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.77","dest_port":6881}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.146.123.215","dest_port":8443}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.93","dest_port":5555}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"38.134.148.245","dest_port":443}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"82.27.100.199","dest_port":443}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"72.56.52.9","dest_port":443}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"http","src_ip":"198.51.100.42","dest_ip":"192.0.2.9","dest_port":19009,"http":{"hostname":"192.0.2.9","url":"\/cpmws\/UpgradeSvcRemote","http_user_agent":"scanp\/1.0","http_method":"POST","status":404}}',
+            '{"event_type":"ssh","src_ip":"198.51.100.21","ssh":{"client":{"software_version":"OpenSSH_9.9p1","hassh":{"hash":"f02b0c4629050efa53687c1acd216b58"}},"server":{"software_version":"OpenSSH_9.2p1"}}}')
+          Set-Content "$pg\pg172a.log" @(
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50001) TO STDOUT WITH CSV HEADER',
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" WHERE id > 5 LIMIT 50001) TO STDOUT WITH CSV HEADER')
+          Set-Content "$pg\pg172b.log" @(
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50001) TO STDOUT WITH CSV HEADER',
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50001) TO STDOUT WITH CSV HEADER',
+            '2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM public.orders LIMIT 50001) TO STDOUT WITH CSV HEADER')
+          foreach ($ps in "powershell", "pwsh") {
+            $out = & $ps -NoProfile -ExecutionPolicy Bypass -File scanners\acidripp-scan.ps1 -Offline off172 -NoReport
+            $out | Where-Object { $_ -match "UpgradeSvcRemote|graph.php|LIMIT 50001|numbered|stand-in of ours" }
+            $miss = @($env:NEW_CHECKS_172 -split "`n" | Where-Object { $_ } | ForEach-Object { $_.Replace("@", "$pg\") } | Where-Object { -not ($out -match [Regex]::Escape($_)) })
+            if ($miss.Count) { Write-Host "Missing under ${ps}: $($miss -join ' | ')"; exit 1 }
+            # no statement or table name may reach the report
+            if ($out -match "secret-172|public\.orders") { Write-Host "A table name is in the report under ${ps}"; exit 1 }
+          }
+          exit 0
   checksums:
     runs-on: ubuntu-latest
     steps:
@@ -1222,7 +1345,7 @@ jobs:
       - name: Clean machine, no 1.4.0 finding
         run: |
           out="$(sudo sh scanners/acidripp-scan.sh --offline off --no-report)"
-          printf '%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" "$NEW_CHECKS_153" "$NEW_CHECKS_154" "$NEW_CHECKS_155" "$NEW_CHECKS_155_LINUX" "$NEW_CHECKS_156" "$NEW_CHECKS_156_LINUX" "$QUIET_160" "$QUIET_161" "$QUIET_170" "$QUIET_171" | while IFS= read -r n; do
+          printf '%s\n' "$NEW_CHECKS" "$NEW_CHECKS_LINUX" "$NEW_CHECKS_142" "$NEW_CHECKS_150" "$NEW_CHECKS_150_LINUX" "$NEW_CHECKS_151" "$NEW_CHECKS_152" "$NEW_CHECKS_152_LINUX" "$NEW_CHECKS_153" "$NEW_CHECKS_154" "$NEW_CHECKS_155" "$NEW_CHECKS_155_LINUX" "$NEW_CHECKS_156" "$NEW_CHECKS_156_LINUX" "$QUIET_160" "$QUIET_161" "$QUIET_170" "$QUIET_171" "$QUIET_172" | while IFS= read -r n; do
             [ -n "$n" ] || continue
             [ "$n" = "WARN  Process" ] && continue   # too general for a clean-machine check; the planted run needs it
             printf '%s' "$out" | grep -q -F -- "$n" && { echo "Found on a clean machine: $n"; exit 1; }
@@ -2051,6 +2174,177 @@ jobs:
           check "$out" sh
           if [ "$(uname)" = Linux ]; then
             out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off171 --no-report)"
+            check "$out" busybox
+          fi
+      - name: 1.7.2 checks fire, and ordinary traffic stays quiet
+        run: |
+          # Look-alikes first, none may count; then the same logs with the recorded requests, statements and commands, from
+          # documentation addresses. The live list may or may not carry the new entries; the scanner's own must answer either way.
+          mkdir -p off172; grep -v -E '103\.163\.215\.1|162\.248\.101\.77|103\.146\.123\.215|162\.248\.101\.93|38\.134\.148\.245|82\.27\.100\.199|72\.56\.52\.9|CVE-2026-93616' off/indicators.tsv > off172/indicators.tsv; cp off/addresses.txt off172/
+          W=/var/log/nginx/access172.log; E=/var/log/suricata/eve.json; Z=/opt/zeek/logs/current; P=/var/log/postgresql; A=/var/log/asterisk; H=/var/www/html; O=/opt/cowrie/var/log/cowrie
+          sudo mkdir -p /var/log/nginx /var/log/suricata "$Z" "$P" "$A" /etc/asterisk "$H/_asterisk" "$H/assets/js" "$O" /var/log/audit /var/log/squid /etc/cron.d
+          sudo rm -f "$Z/http.log"
+          sudo tee "$W" >/dev/null <<'EOF'
+          198.51.100.30 - - [31/Dec/2026:06:00:00 +0000] "GET /docs/cpmws/UpgradeSvcRemote HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          198.51.100.30 - - [31/Dec/2026:06:00:00 +0000] "GET /search?q=/cpmws/UpgradeSvcRemote HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          198.51.100.30 - - [31/Dec/2026:06:00:00 +0000] "GET /cpmws/UpgradeSvcRemoteHelp.html HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          10.0.0.5 - - [31/Dec/2026:06:00:00 +0000] "POST /cpmws/UpgradeSvcRemote HTTP/1.1" 200 10 "-" "Java/17.0.9"
+          100.64.7.7 - - [31/Dec/2026:06:00:00 +0000] "POST /cpmws/UpgradeSvcRemote HTTP/1.1" 200 10 "-" "Java/17.0.9"
+          198.51.100.31 - - [31/Dec/2026:06:00:00 +0000] "GET / HTTP/1.1" 200 10 "-" "scanp/1.0"
+          198.51.100.32 - - [31/Dec/2026:06:00:00 +0000] "GET /charts/graph.php?id=4 HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          198.51.100.32 - - [31/Dec/2026:06:00:00 +0000] "GET /assets/js/graph.php HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          198.51.100.32 - - [31/Dec/2026:06:00:00 +0000] "GET /assets/graph.php.txt HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          198.51.100.32 - - [31/Dec/2026:06:00:00 +0000] "GET /admin/views/config.php HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          198.51.100.32 - - [31/Dec/2026:06:00:00 +0000] "GET /admin/assets/js/views/login.js HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          198.51.100.32 - - [31/Dec/2026:06:00:00 +0000] "POST /digium_phones/ajax.php HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          EOF
+          sudo tee "$E" >/dev/null <<'EOF'
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"http","src_ip":"10.0.0.5","dest_ip":"192.0.2.9","dest_port":19009,"http":{"hostname":"192.0.2.9","url":"/cpmws/UpgradeSvcRemote","http_user_agent":"Java/17.0.9","http_method":"POST","status":200}}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"http","src_ip":"198.51.100.30","dest_ip":"192.0.2.9","dest_port":19009,"http":{"hostname":"192.0.2.9","url":"/docs/cpmws/UpgradeSvcRemote","http_user_agent":"scanp/1.0","http_method":"POST","status":200}}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"alert","src_ip":"198.51.100.42","dest_ip":"192.0.2.9","dest_port":19009,"http":{"hostname":"192.0.2.9","url":"/cpmws/UpgradeSvcRemote","http_user_agent":"scanp/1.0","http_method":"POST","status":404}}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.100","dest_port":5060}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.10","dest_port":5060}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.7","dest_port":6881}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"103.163.215.109","dest_ip":"192.0.2.9","dest_port":23}
+          EOF
+          sudo tee "$P/pg172.log" >/dev/null <<'EOF'
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50000) TO STDOUT WITH CSV HEADER
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 500010) TO STDOUT WITH CSV HEADER
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50001) TO STDOUT WITH CSV
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: SELECT * FROM "public"."secret-172" LIMIT 50001
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY public.secret_172 TO STDOUT WITH CSV HEADER
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" ) TO STDOUT WITH CSV HEADER
+          EOF
+          sudo tee "$Z/http.log" >/dev/null <<'EOF'
+          #fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	trans_depth	method	host	uri	referrer	version	user_agent	origin	request_body_len	response_body_len	status_code
+          1798700000.0	Caaaa7	10.0.0.5	51003	192.0.2.9	19009	1	POST	192.0.2.9	/cpmws/UpgradeSvcRemote	-	1.1	Java/17.0.9	-	10	10	200
+          1798700000.0	Caaaa7	198.51.100.30	51003	192.0.2.9	19009	1	POST	192.0.2.9	/docs/cpmws/UpgradeSvcRemote	-	1.1	scanp/1.0	-	10	10	200
+          EOF
+          sudo tee /var/log/squid/access.log >/dev/null <<'EOF'
+          1798700000.000     12 10.0.0.5 TCP_MISS/200 410 POST http://192.0.2.9:19009/cpmws/UpgradeSvcRemote - HIER_DIRECT/192.0.2.9 -
+          EOF
+          sudo tee "$A/full" >/dev/null <<'EOF'
+          [2026-12-31 06:00:00] VERBOSE[4242] manager.c:   == Manager 'admin' logged on from 127.0.0.1
+          [2026-12-31 06:00:00] VERBOSE[4242] manager.c:   == Manager 'panel' logged on from 192.168.1.20
+          [2026-12-31 06:00:00] VERBOSE[4242] manager.c:   == Manager 'admin' logged off from 198.51.100.60
+          [2026-12-31 06:00:00] NOTICE[4242] manager.c: 198.51.100.60 failed to authenticate as 'admin'
+          EOF
+          sudo tee "$A/security" >/dev/null <<'EOF'
+          [2026-12-31 06:00:00] SECURITY[4242] res_security_log.c: SecurityEvent="SuccessfulAuth",EventTV="2026-12-31T06:00:00.000+0000",Severity="Informational",Service="PJSIP",EventVersion="1",AccountID="admin",SessionID="0x7f00",LocalAddress="IPV4/TCP/0.0.0.0/5038",RemoteAddress="IPV4/TCP/198.51.100.60/51234",UsingPassword="0"
+          [2026-12-31 06:00:00] SECURITY[4242] res_security_log.c: SecurityEvent="InvalidPassword",EventTV="2026-12-31T06:00:00.000+0000",Severity="Informational",Service="AMI",EventVersion="1",AccountID="admin",SessionID="0x7f00",LocalAddress="IPV4/TCP/0.0.0.0/5038",RemoteAddress="IPV4/TCP/198.51.100.60/51234",UsingPassword="0"
+          [2026-12-31 06:00:00] SECURITY[4242] res_security_log.c: SecurityEvent="SuccessfulAuth",EventTV="2026-12-31T06:00:00.000+0000",Severity="Informational",Service="AMI",EventVersion="1",AccountID="admin",SessionID="0x7f00",LocalAddress="IPV4/TCP/0.0.0.0/5038",RemoteAddress="IPV4/TCP/10.0.0.7/51234",UsingPassword="0"
+          EOF
+          sudo tee /etc/asterisk/manager.conf >/dev/null <<'EOF'
+          [general]
+          enabled = yes
+          port = 5038
+          bindaddr = 0.0.0.0 ; every address
+          [limited](!)
+          deny = 0.0.0.0/0.0.0.0
+          permit = 127.0.0.1/255.255.255.0
+          [admin]
+          secret = secret-172-a
+          deny=0.0.0.0/0.0.0.0
+          permit=127.0.0.1/255.255.255.0
+          read = all
+          [panel](limited)
+          secret = secret-172-b
+          ;[old]
+          ;secret = secret-172-c
+          EOF
+          printf 'stand-in\n' | sudo tee "$H/graph.php" "$H/assets/js/graph.php" "$H/assets/graph.php.txt" >/dev/null
+          printf 'grep __SSHB_ /var/log/auth.log\necho __SSHBX_1__\n' >> "$HOME/.bash_history"
+          sudo tee /var/log/audit/audit.log >/dev/null <<'EOF'
+          type=EXECVE msg=audit(1798700000.100:41): argc=3 a0="grep" a1="__SSHB_" a2="/var/log/auth.log"
+          EOF
+          sudo tee "$O/cowrie.json" >/dev/null <<'EOF'
+          {"eventid":"cowrie.command.input","input":"uname -a","message":"CMD: uname -a","src_ip":"198.51.100.70","session":"a1"}
+          EOF
+          # an address that only begins like one of the servers
+          echo '0 3 * * * root ping -c1 103.163.215.100 >/dev/null' | sudo tee /etc/cron.d/zz172 >/dev/null
+          echo '103.163.215.11 printer172' | sudo tee -a /etc/hosts >/dev/null
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off172 --no-report)"
+          printf '%s\n' "$out" | grep -q -x '== Summary ==' || { echo "The scan did not finish."; exit 1; }
+          printf '%s\n' "$QUIET_172" | while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            printf '%s' "$out" | grep -F -- "$n" && { echo "Found on ordinary traffic: $n"; exit 1; }
+            true
+          done
+          # Only asked for, never served: information, not a finding.
+          sudo tee -a "$W" >/dev/null <<'EOF'
+          198.51.100.41 - - [31/Dec/2026:06:00:00 +0000] "GET /_asterisk/graph.php HTTP/1.1" 404 10 "-" "Mozilla/5.0"
+          198.51.100.41 - - [31/Dec/2026:06:00:00 +0000] "GET /recordings/graph.php HTTP/1.1" 404 10 "-" "Mozilla/5.0"
+          EOF
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off172 --no-report)"
+          printf '%s\n' "$out" | grep -q '^  info  2 requests in the log ask for graph.php or phpversions.php' || { echo "Missing: the information line for back doors only asked for"; exit 1; }
+          sudo tee -a "$W" >/dev/null <<'EOF'
+          198.51.100.41 - - [31/Dec/2026:06:00:00 +0000] "GET /assets/phpversions.php HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+          198.51.100.42 - - [31/Dec/2026:06:00:00 +0000] "POST /cpmws/UpgradeSvcRemote HTTP/1.1" 200 10 "-" "scanp/1.0"
+          198.51.100.42 - - [31/Dec/2026:06:00:00 +0000] "POST /cpmws/UpgradeSvcRemote HTTP/1.1" 404 10 "-" "hv-cpm-chain"
+          198.51.100.43 - - [31/Dec/2026:06:00:00 +0000] "POST /cpmws/UpgradeSvcRemote HTTP/1.1" 404 10 "-" "curl/8.5.0"
+          EOF
+          sudo tee -a "$E" >/dev/null <<'EOF'
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.1","dest_port":5060}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.109","dest_port":16385}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.77","dest_port":6881}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.146.123.215","dest_port":8443}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.93","dest_port":5555}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"38.134.148.245","dest_port":443}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"82.27.100.199","dest_port":443}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"72.56.52.9","dest_port":443}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"http","src_ip":"198.51.100.42","dest_ip":"192.0.2.9","dest_port":19009,"http":{"hostname":"192.0.2.9","url":"\/cpmws\/UpgradeSvcRemote","http_user_agent":"scanp\/1.0","http_method":"POST","status":404}}
+          {"event_type":"ssh","src_ip":"198.51.100.21","ssh":{"client":{"software_version":"OpenSSH_9.9p1","hassh":{"hash":"f02b0c4629050efa53687c1acd216b58"}},"server":{"software_version":"OpenSSH_9.2p1"}}}
+          EOF
+          sudo tee "$P/pg172a.log" >/dev/null <<'EOF'
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50001) TO STDOUT WITH CSV HEADER
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" WHERE id > 5 LIMIT 50001) TO STDOUT WITH CSV HEADER
+          EOF
+          sudo tee "$P/pg172b.log" >/dev/null <<'EOF'
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50001) TO STDOUT WITH CSV HEADER
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM "public"."secret-172" LIMIT 50001) TO STDOUT WITH CSV HEADER
+          2026-12-31 06:00:00.330 UTC [4242] app@app LOG:  statement: COPY (SELECT * FROM public.orders LIMIT 50001) TO STDOUT WITH CSV HEADER
+          EOF
+          sudo tee -a "$Z/http.log" >/dev/null <<'EOF'
+          1798700000.0	Caaaa7	198.51.100.42	51003	192.0.2.9	19009	1	POST	192.0.2.9	/cpmws/UpgradeSvcRemote	-	1.1	hv-cpm-chain	-	10	10	200
+          EOF
+          sudo tee -a /var/log/squid/access.log >/dev/null <<'EOF'
+          1798700001.000     12 198.51.100.42 TCP_MISS/404 410 POST http://192.0.2.9:19009/cpmws/UpgradeSvcRemote - HIER_DIRECT/192.0.2.9 -
+          EOF
+          sudo tee /var/log/haproxy.log >/dev/null <<'EOF'
+          Dec 31 06:00:00 gw haproxy[77]: 198.51.100.42:51000 [31/Dec/2026:06:00:00.000] cpm~ cpm/mgmt 0/0/1/2/3 200 410 - - ---- 1/1/0/0/0 0/0 "POST /cpmws/UpgradeSvcRemote HTTP/1.1"
+          EOF
+          sudo tee -a "$A/full" >/dev/null <<'EOF'
+          [2026-12-31 06:00:00] VERBOSE[4242] manager.c:   == Manager 'admin' logged on from 198.51.100.61
+          EOF
+          sudo tee -a "$A/security" >/dev/null <<'EOF'
+          [2026-12-31 06:00:00] SECURITY[4242] res_security_log.c: SecurityEvent="SuccessfulAuth",EventTV="2026-12-31T06:00:00.000+0000",Severity="Informational",Service="AMI",EventVersion="1",AccountID="admin",SessionID="0x7f00",LocalAddress="IPV4/TCP/0.0.0.0/5038",RemoteAddress="IPV4/TCP/198.51.100.61/51234",UsingPassword="0"
+          [2026-12-31 06:00:00] SECURITY[4242] res_security_log.c: SecurityEvent="SuccessfulAuth",EventTV="2026-12-31T06:00:00.000+0000",Severity="Informational",Service="AMI",EventVersion="1",AccountID="admin",SessionID="0x7f00",LocalAddress="IPV4/TCP/0.0.0.0/5038",RemoteAddress="IPV4/TCP/198.51.100.62/51234",UsingPassword="0"
+          EOF
+          sudo tee -a /etc/asterisk/manager.conf >/dev/null <<'EOF'
+          [wallboard]
+          secret = secret-172-d
+          read = all
+          [crm]
+          secret => secret-172-e
+          EOF
+          printf 'stand-in\n' | sudo tee "$H/_asterisk/graph.php" "$H/assets/phpversions.php" >/dev/null
+          echo 'echo __SSHB_1__; true; echo __SSHE_1_$?__; echo __SSHB_2__; true; echo __SSHE_2_$?__' >> "$HOME/.bash_history"
+          sudo tee -a /var/log/audit/audit.log >/dev/null <<'EOF'
+          type=EXECVE msg=audit(1798700000.200:42): argc=3 a0="bash" a1="-c" a2=6563686F205F5F535348425F315F5F3B20747275653B206563686F205F5F535348455F315F243F5F5F3B206563686F205F5F535348425F325F5F3B20747275653B206563686F205F5F535348455F325F243F5F5F
+          EOF
+          sudo tee -a "$O/cowrie.json" >/dev/null <<'EOF'
+          {"eventid":"cowrie.command.input","input":"echo __SSHB_1__; true; echo __SSHE_1_$?__; echo __SSHB_2__; true; echo __SSHE_2_$?__","message":"CMD: echo __SSHB_1__; true; echo __SSHE_1_$?__; echo __SSHB_2__; true; echo __SSHE_2_$?__","src_ip":"198.51.100.70","session":"a2"}
+          EOF
+          check() {
+            printf '%s\n' "$NEW_CHECKS_172" "$NEW_CHECKS_172_UNIX" | sed "s|@|$P/|" | while IFS= read -r n; do [ -n "$n" ] || continue; printf '%s' "$1" | grep -q -F -- "$n" || { echo "Missing ($2): $n"; exit 1; }; done
+            # no password, statement or table name may reach the report
+            if printf '%s' "$1" | grep -F -e secret-172 -e public.orders; then echo "A secret or a table name is in the report ($2)"; exit 1; fi
+          }
+          out="$(sudo sh scanners/acidripp-scan.sh --offline off172 --no-report)"
+          printf '%s\n' "$out" | grep -E "UpgradeSvcRemote|graph.php|phpversions|LIMIT 50001|Asterisk|SSHB_|numbered|stand-in of ours" || true
+          check "$out" sh
+          if [ "$(uname)" = Linux ]; then
+            out="$(sudo env PATH="$RUNNER_TEMP/bb:$PATH" busybox sh scanners/acidripp-scan.sh --offline off172 --no-report)"
             check "$out" busybox
           fi
       - name: Report file written
