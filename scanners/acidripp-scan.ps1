@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.7.1"
+$Version = "1.7.2"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -88,7 +88,7 @@ $Rows = @($IndText -split "`r?`n" | Where-Object { $_ -and -not $_.StartsWith("#
 function Kind([string]$k) { , @($Rows | Where-Object { $_[0] -eq $k }) }
 # These stay with this scanner when the server's list names them too: its pattern for CVE-2026-63030 needs the content of
 # a request, which no web log holds, and the scanner's notes say what each request means.
-$LocalCves = "CVE-2026-63030", "CVE-2026-49772", "CVE-2020-24186", "CVE-2020-10196", "CVE-2023-5360", "CVE-2021-24284"
+$LocalCves = "CVE-2026-63030", "CVE-2026-49772", "CVE-2020-24186", "CVE-2020-10196", "CVE-2023-5360", "CVE-2021-24284", "CVE-2026-93616"
 $Ports = Kind "port"; $Paths = Kind "path"; $Exploits = Kind "exploit"; $Hashes = Kind "sha256"; $Control = Kind "control"; $Dropped = Kind "dropped"; $Users = Kind "user"
 # Every WordPress or PHP site has these entry pages; lists built before 6 December 2026 still carry them.
 $Paths = @($Paths | Where-Object { $_[1] -notmatch "^/(wp-login\.php|index\.php|xmlrpc\.php|wp-cron\.php|\.gitignore)$" })
@@ -332,7 +332,7 @@ $Named = @{
   "rudolphrescueshop.st" = "the name the cozykoala bot's December build asks for the server that collects guessed passwords and hands out the bot"
   "193.160.32.188" = "a control server of the cozykoala bot (it answered as one on 24 December, on port 8388)"
   "103.149.87.59" = "a control server of the cozykoala bot (it has given a stand-in of ours orders)"
-  "103.146.123.215" = "a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)"
+  "103.146.123.215" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 25 December, on port 8443)"
   "195.85.115.115" = "a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)"
   "103.153.68.126" = "the cozykoala bot's download server (HTTP, TFTP and FTP); it also receives the passwords the bots guess"
   "213.177.179.173" = "the Hagaseca worm's control server since 23 December (test.hagaseca.com, port 443)"
@@ -347,15 +347,24 @@ $Named = @{
   "ihatekitty.com" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
   "makka.ax" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
   "162.248.101.86" = "a control server of the cozykoala bot (it has given a stand-in of ours orders since 25 December, on port 2086)"
-  "162.248.101.93" = "a control server of the cozykoala bot (it answered a connection of ours with an order on 24 December, on port 2086)"
+  "162.248.101.93" = "a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2086, 5555, 6969 and 8080)"
   "162.248.101.136" = "a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)"
+  "103.163.215.1" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 5060)"
+  "103.163.215.109" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 16385)"
+  "162.248.101.77" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 6881 and 8008)"
   "107.150.98.56" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)"
   "drisneycdn.com" = "the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name"
-  "72.56.52.9" = "the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69)"
+  "72.56.52.9" = "the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69); it gave a stand-in of ours orders at the end of December"
   "151.244.111.16" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
   "31.57.225.121" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
-  "38.134.148.245" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
-  "82.27.100.199" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
+  "38.134.148.245" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)"
+  "82.27.100.199" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)"
+}
+# 1.7.2: does a text name this server? An address must stand whole: 103.163.215.1 is not in 103.163.215.100.
+function Mentions([string]$text, [string]$server) {
+  if ($text.IndexOf($server, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+  if ($server -notmatch "^[0-9.]+$") { return $true }
+  return $text -match "(^|[^0-9.])$([Regex]::Escape($server))([^0-9]|$)"
 }
 if ($Control.Count + $Named.Count -eq 0) { Info "The list has no malware servers at the moment." }
 else {
@@ -387,8 +396,8 @@ else {
   }
   # A hosts line that sends a malware name to 0.0.0.0 or 127.0.0.1 is a block, not a sign of trouble; any other address is.
   foreach ($l in $hostLines) { if ($l.Trim() -notmatch "^(0\.0\.0\.0|127\.|::1?\s)") { $start.Add("hosts file: $l") } }
-  $startHits = @($start | Where-Object { $s = $_; @($needles | Where-Object { $s.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 })
-  if ($startHits.Count -gt 0) { foreach ($s in $startHits) { Warn "$s"; foreach ($k in $Named.Keys) { if ($s.IndexOf($k, [StringComparison]::OrdinalIgnoreCase) -ge 0) { More "$k is $($Named[$k])." } } }; More "These run by themselves and mention a malware server. If you did not create them, treat the machine as broken into." }
+  $startHits = @($start | Where-Object { $s = $_; @($needles | Where-Object { Mentions $s $_ }).Count -gt 0 })
+  if ($startHits.Count -gt 0) { foreach ($s in $startHits) { Warn "$s"; foreach ($k in $Named.Keys) { if (Mentions $s $k) { More "$k is $($Named[$k])." } } }; More "These run by themselves and mention a malware server. If you did not create them, treat the machine as broken into." }
   else { Ok "No scheduled task, start-up entry or hosts line mentions a malware server ($($start.Count) entries read)." }
 }
 
@@ -444,7 +453,7 @@ if ($IsAdmin) {
   }
 }
 $iis = @(Get-ChildItem -Path "C:\inetpub\logs\LogFiles\*\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 6)
-$WebLines = New-Object System.Collections.Generic.List[object]       # ip, method, url, status, path, user agent, protocol version, date and time, referring page
+$WebLines = New-Object System.Collections.Generic.List[object]       # ip, method, url, status, path, user agent, protocol version, date and time, referring page, log file
 foreach ($log in $iis) {
   $iIp = -1; $iStem = -1; $iQuery = -1; $iStatus = -1; $iMethod = -1; $iUa = -1; $iVer = -1; $iDate = -1; $iTime = -1; $iRef = -1
   foreach ($line in @(Get-Content -LiteralPath $log.FullName -Tail 200000)) {
@@ -464,7 +473,7 @@ foreach ($log in $iis) {
     $ver = if ($iVer -ge 0 -and $iVer -lt $c.Count) { $c[$iVer] } else { "" }
     $when = if ($iDate -ge 0 -and $iTime -ge 0 -and $iTime -lt $c.Count -and $iDate -lt $c.Count) { "$($c[$iDate]) $($c[$iTime])" } else { "" }
     $ref = if ($iRef -ge 0 -and $iRef -lt $c.Count) { $c[$iRef] } else { "" }
-    $WebLines.Add(@($ip, $method, $url, $status, $stem, $ua, $ver, $when, $ref))
+    $WebLines.Add(@($ip, $method, $url, $status, $stem, $ua, $ver, $when, $ref, $log.FullName))
   }
 }
 
@@ -491,7 +500,7 @@ else {
     # Case-insensitive, as -match is: percent-encoding may be written %7b or %7B, and Log4j reads ${JnDi: like ${jndi:.
     # CultureInvariant: under a Turkish culture a plain IgnoreCase folds I to a dotless i and misses JNDI.
     $RxOpt = [Text.RegularExpressions.RegexOptions]"IgnoreCase, CultureInvariant"
-    # The six CVEs in $LocalCves are left to the 1.6.0 checks further down, which say more.
+    # The CVEs in $LocalCves are left to the 1.6.0 and 1.7.2 checks further down, which say more.
     $rx = @(foreach ($x in $Exploits) { if (($x.Count -lt 6 -or $x[5] -ne "product") -and $LocalCves -notcontains $x[1]) { try { [pscustomobject]@{ Cve = $x[1]; Product = $x[2]; Rx = New-Object Regex ($x[3], $RxOpt); Total = 0; Good = 0 } } catch { } } })
     # Besides the list, the cloud key and build files the stolen-secrets checkers asked our sites for by name since
     # 10 December (Google Cloud key files, GitHub Actions and GitLab CI files, the Symfony phpinfo page).
@@ -904,6 +913,19 @@ if ($IsAdmin) {
   }
 }
 $Harv = "$Base/en/research/malware-analysis/cloud-secret-harvester/"
+# 1.7.2: the check for CVE-2026-93616 on Check Point management servers (29 December, TCP 19009), in IIS and Suricata logs.
+# Requests from inside the network are left out: Check Point's own machines may use the same address.
+$CpmRx = "^(https?://[^/]*)?/cpmws/UpgradeSvcRemote([/?]|$)"
+function CpmReport([string]$where, $hits) {   # hits: address, status, user agent
+  $hits = @($hits | Where-Object { $_[0] -and -not (IsPrivate $_[0]) -and $_[0] -notmatch "^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\." })
+  if ($hits.Count -eq 0) { return }
+  $good = @($hits | Where-Object { "$($_[1])".StartsWith("2") }).Count
+  $marked = @($hits | Where-Object { $_[2] -match "(^|[^a-z0-9.])(scanp/1\.0|hv-cpm-chain)([^a-z0-9.]|$)" })
+  $msg = "$where shows $($hits.Count) requests for /cpmws/UpgradeSvcRemote from $(@($hits | ForEach-Object { $_[0] } | Sort-Object -Unique).Count) public addresses, $good answered with success: a check for CVE-2026-93616 on Check Point management servers."
+  if ($marked.Count -gt 0) { $msg += " $($marked.Count) of them carry the name scanp/1.0 or hv-cpm-chain, as the check that reached our decoy on 29 December did." }
+  if (@($marked | Where-Object { "$($_[1])".StartsWith("2") }).Count -gt 0) { Warn $msg } else { Look $msg }
+  More "The request only tests whether the server is patched; it does not show a break-in. If this is, or protects, a Check Point management server, read the vendor's advisory sk1000171 and install a fixed version: R81.10 Take 192, R81.20 Take 170, R82 Take 127, R82.10 Take 45 (R80 and R81 get no fix). The flaw has been exploited since July 2026: close TCP port 19009 to the internet. On any other server there is nothing to update. Our page: $Base/en/vulnerabilities/cve-2026-93616/"
+}
 if ($WebLines.Count -gt 0) {
   $fam = @(
     @("CVE-2017-17215", "Huawei HG532 router", "/ctrlt/DeviceUpgrade_1"), @("CVE-2016-20016", "MVPower video recorder", "(^| )/shell\?[^ ]*(wget|tftp|curl|busybox)"), @("CVE-2018-10561", "GPON router", "/GponForm/diag_Form"),
@@ -1032,6 +1054,18 @@ if ($WebLines.Count -gt 0) {
   }
   if ($hvGit.Count -gt 0) { Look "$($hvGit.Count) addresses asked this git server for info/refs and HEAD of one repository, twice within 10 seconds, and took nothing else: the way the tool that collects exposed secrets tries a stolen git token."; More "Worth a look, not proof: a script of yours can do the same. If you do not know the address, withdraw the token it used. Paper: $Harv" }
   if ($hvReg.Count -gt 0) { Look "$($hvReg.Count) addresses asked this container registry for the list of all images (/v2/_catalog) and only then for /v2/: the order in which the tool that collects exposed secrets tries a stolen registry login. Docker asks for /v2/ first."; More "Worth a look, not proof. If you do not know the address, change the registry password and check which images hold secrets. Paper: $Harv" }
+  foreach ($log in $iis) {
+    $cpm = @($WebLines | Where-Object { $_[9] -eq $log.FullName -and $_[2] -match $CpmRx } | ForEach-Object { , @($_[0], $_[3], $_[5]) })
+    if ($cpm.Count -gt 0) { CpmReport $log.FullName $cpm }
+  }
+  # 1.7.2: back doors other people planted in FreePBX and Asterisk web panels (30 and 31 December). Other names the same
+  # scanner asked for, such as /admin/views/config.php, exist in ordinary installs and are not told.
+  $pbx = @($WebLines | Where-Object { $_[4] -cmatch "^/(_asterisk|assets|recordings)/graph\.php$|^/(_asterisk|assets)/phpversions\.php$" })
+  $pbxGood = @($pbx | Where-Object { $_[3].StartsWith("2") }).Count
+  if ($pbxGood -gt 0) {
+    Warn "$pbxGood of $($pbx.Count) requests for graph.php or phpversions.php in the folders _asterisk, assets or recordings were answered with success. We know of no FreePBX file by that name: on 30 and 31 December a scanner asked our decoy for these, back doors other people had planted on phone servers."
+    More "If this machine passes requests on to a FreePBX or Asterisk server and the file is not yours, treat that server as broken into and change the manager and all SIP passwords. If your site has a page of its own by this name, or answers every address with a normal page, this is a false alarm."
+  } elseif ($pbx.Count -gt 0) { Info "$($pbx.Count) requests in the log ask for graph.php or phpversions.php in the folders _asterisk, assets or recordings, none answered with success: a scanner looks for back doors other people planted on phone servers. We know of no FreePBX file by that name." }
   # The ASUS AiCloud chain uses made-up request methods (SETROOTCERTIFICATE, then APPLYAPP) on the path /favicon.ico/.
   $asus = @($WebLines | Where-Object { $_[1] -eq "SETROOTCERTIFICATE" -or $_[1] -eq "APPLYAPP" -or $_[4] -eq "/favicon.ico/" })
   if ($asus.Count -gt 0) {
@@ -1108,6 +1142,21 @@ foreach ($f in $dbLogs) {
     Warn "$($f.FullName) shows $n times a list of all tables with LIMIT 100, followed by LIMIT 30 on two or more tables named users, payments, api_keys or sessions: the statements the tool that collects exposed secrets has sent since 25 December, after it signed in with a password from a file."
     More "Unless a program of yours sends exactly these, change every database password and every key in those tables, and close the database to the internet. Paper: $Harv"
   }
+  # 1.7.2: whole tables copied out of PostgreSQL after a guessed or stolen sign-in (31 December). The names are compared here
+  # to count the tables and are not copied into the report.
+  $n = 0; $tables = @{}
+  foreach ($m in @(Select-String -LiteralPath $f.FullName -Pattern 'copy \(select \* from (.*) limit 50001\) to stdout with csv header')) {
+    $n++; $t = $m.Matches[0].Groups[1].Value.ToLowerInvariant().Replace('""', '"')
+    if ($t -match '^("[^"]*"|[^ ."]+)(\.("[^"]*"|[^ ."]+))*') { $t = $Matches[0] }
+    $tables[$t.Replace('"', '')] = $true
+  }
+  if ($tables.Count -ge 2) {
+    Warn "$($f.FullName) holds $n statements that copy $($tables.Count) different tables out with exactly LIMIT 50001 (COPY (SELECT * ...) TO STDOUT WITH CSV HEADER): what a visitor sent to our decoy on 31 December, after signing in with a guessed or stolen password."
+    More "Unless a program of yours sends exactly these, treat what was in those tables as copied. Change every database password and every secret kept in them, check which address signed in just before, and close the database to the internet."
+  } elseif ($n -gt 0) {
+    Look "$($f.FullName) holds $n statements that copy a table out with exactly LIMIT 50001 (COPY (SELECT * ...) TO STDOUT WITH CSV HEADER): what a visitor sent to our decoy on 31 December, after signing in with a guessed or stolen password."
+    More "Worth a look, not proof: a program of yours can send the same. Check which address signed in just before; if you do not know it, treat the table as copied, change the database passwords and close the database to the internet."
+  }
   $n = @(Select-String -LiteralPath $f.FullName -Pattern $hvList).Count
   if ($n -eq 0) { continue }
   $r = @(Select-String -LiteralPath $f.FullName -Pattern $hvRows).Count
@@ -1152,7 +1201,7 @@ $ktName = '(^|[^a-z0-9-])drisneycdn(\.|\(3\))com([^a-z0-9-]|$)'
 $camRx = 'mount +-[^"]{0,80}185\.81\.115\.158:|umount +-f +b *;.{0,40}mount +-'
 $rotHassh = "f02b0c4629050efa53687c1acd216b58"
 $namedIps = @($Named.Keys | Where-Object { $_ -notmatch "[a-z]" } | Sort-Object)
-$first = "yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|umount +-f +b|$rotHassh|" + (($namedIps | ForEach-Object { [Regex]::Escape($_) }) -join "|")
+$first = "yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|umount +-f +b|UpgradeSvcRemote|$rotHassh|" + (($namedIps | ForEach-Object { [Regex]::Escape($_) }) -join "|")
 foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\Suricata\eve.json", "C:\Suricata\log\eve.json", (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log"), (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log.old"), (Join-Path $env:windir "System32\dns\dns.log"), $dnsLog | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique)) {
   $DbRead++
   $lines = @(Select-String -LiteralPath $log -Pattern $first | ForEach-Object { $_.Line })
@@ -1186,6 +1235,16 @@ foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\S
     Look "$log shows $n web requests for /dlr.<processor> (dlr.arm7, dlr.mips and so on): the download helpers of cozykoala and other Mirai-type bots."
     More "If the asking address is a device of yours, it is probably infected; if the server that answered is yours, somebody stored the bot there. Paper: $Cozy"
   }
+  $cpm = @($lines | Where-Object { $_ -match "UpgradeSvcRemote" -and $_ -match '"event_type": ?"http"' } | ForEach-Object {
+    $j = $_.Replace("\/", "/")
+    $u = if ($j -match '"url": ?"([^"]*)"') { $Matches[1] } else { "" }
+    if ($u -match $CpmRx) {
+      $a = if ($j -match '"src_ip": ?"([^"]*)"') { $Matches[1] } else { "" }
+      $st = if ($j -match '"status": ?([0-9]+)') { $Matches[1] } else { "" }
+      $ua = if ($j -match '"http_user_agent": ?"([^"]*)"') { $Matches[1] } else { "" }
+      , @($a, $st, $ua)
+    } })
+  if ($cpm.Count -gt 0) { CpmReport $log $cpm }
   $cam = @($lines | Where-Object { $_ -cmatch $camRx })
   if ($cam.Count -gt 0) {
     Look "$log shows $($cam.Count) messages with the command of a camera attack. On 23 December it reached our decoy on TCP port 34567: it tells a camera or recorder to mount a network folder and run a script from it."
@@ -1195,7 +1254,7 @@ foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\S
   $hs = @($lines | Where-Object { $_.Contains($rotHassh) })
   if ($hs.Count -gt 0) {
     $v = @($hs | ForEach-Object { $i = $_.IndexOf('"client":'); if ($i -ge 0) { $c = $_.Substring($i); $j = $c.IndexOf('"server":'); if ($j -gt 0) { $c = $c.Substring(0, $j) }; if ($c -match "OpenSSH_[0-9]+\.[0-9]+(p[0-9]+)?") { $matches[0] } } } | Sort-Object -Unique).Count
-    Look "$log has $($hs.Count) SSH connections with the client fingerprint (HASSH) ${rotHassh}: the password guesser that tried four root passwords a session on our decoy on 23 and 24 December, from 20 addresses."
+    Look "$log has $($hs.Count) SSH connections with the client fingerprint (HASSH) ${rotHassh}: the password guesser that tried four root passwords a session on our decoy on 23 and 24 December, from 20 addresses. Since 26 December the same fingerprint belongs to a program that, once signed in, runs 29 numbered checks in one command to tell a real server from a decoy."
     if ($v -ge 2) { More "Here the same fingerprint claims to be $v different versions of OpenSSH, as that tool does." }
     More "Worth a look, not proof. Check whether those addresses signed in and use keys instead of passwords."
   }

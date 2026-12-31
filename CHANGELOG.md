@@ -1,5 +1,18 @@
 # Changes
 
+## 1.7.2 - 31 December 2026
+- Botnet servers, in both scanners:
+  - three more control servers of the cozykoala bot, which gave a stand-in of ours orders between 26 and 31 December: 103.163.215.1 (port 5060), 103.163.215.109 (port 16385) and 162.248.101.77 (ports 6881 and 8008);
+  - 103.146.123.215 is no longer described as not seen answering: it gave a stand-in of ours orders on 25 December, on port 8443. 162.248.101.93 has given orders on ports 5555, 6969 and 8080 as well as 2086;
+  - KATARU's servers 38.134.148.245, 82.27.100.199 and 72.56.52.9 gave a stand-in of ours orders at the end of December, the first orders we have seen from this botnet.
+- Check Point management servers, CVE-2026-93616: a check of 29 December sent `POST /cpmws/UpgradeSvcRemote` to TCP port 19009, under the names `scanp/1.0` and `hv-cpm-chain`. Both scanners find that request from public addresses in web server logs and in Suricata's; the shell scanner also in Zeek, Squid and HAProxy logs. It only tests whether the server is patched. The advice names the vendor's advisory sk1000171 and the fixed versions. Our page: https://cybersecurity.acidripp.com/en/vulnerabilities/cve-2026-93616/
+- Asterisk phone servers (shell scanner), after a visitor with a guessed manager login asked for `sip.conf`, the file with every phone's password, on 29 December: manager sign-ins from public addresses in Asterisk's logs, and a manager set to answer on every address with accounts that no permit or deny line limits (both worth a look). No password from a setting file is shown.
+- FreePBX and Asterisk web panels: a scanner looked for back doors other people had planted (30 and 31 December, one address in the Netherlands). `graph.php` in `/_asterisk`, `/assets` or `/recordings`, or `phpversions.php` in `/_asterisk` or `/assets`, is a warning when the web server answered with success, and information when it was only asked for. The shell scanner also looks for these files under `/var/www/html` (worth a look).
+- PostgreSQL logs that hold statements: whole tables copied out with `COPY (SELECT * FROM ... LIMIT 50001) TO STDOUT WITH CSV HEADER`, as after a guessed or stolen sign-in on 31 December. One table is worth a look, two or more are a warning. No statement or table name reaches the report.
+- The SSH client fingerprint (HASSH) `f02b0c4629050efa53687c1acd216b58`, until now the password guesser of 23 and 24 December, also belongs to a program that signed in from four addresses between 26 and 28 December and ran 29 numbered checks in one command, to tell a real server from a decoy. The shell scanner finds its markers, `__SSHB_<number>__`, in shell histories, the audit log and Cowrie logs.
+- Fix: a start-up entry or hosts line is reported only when it holds a malware server's whole address. Until now 103.163.215.1 was also found in 103.163.215.100.
+- Tests: look-alikes first (neighbouring addresses, requests from inside the network, documentation pages about the same path, phones signing in, limited manager accounts, other limits and other COPY forms, a search for the markers), then the recorded requests, statements and commands from documentation addresses.
+
 ## 1.7.1 - 25 December 2026
 - The tool on Google Cloud that collects exposed secrets came back on 25 December with other statements. Paper: https://cybersecurity.acidripp.com/en/research/malware-analysis/cloud-secret-harvester/ . Both scanners now also know:
   - two more of its names in web logs, `W10Audit/1.0` and `Kestrel/2.0` (the second only after a Chrome string, as it sends it);

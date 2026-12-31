@@ -13,7 +13,7 @@
 #   7. the machine's own logs, against the addresses that attacked us
 #   8. signs the malware families we caught leave on a machine: files, processes, connections, start-up entries,
 #      hidden libraries and renamed tools
-#   9. settings those attacks rely on: databases, Redis, Docker, screen sharing, WordPress (and plants left there)
+#   9. settings those attacks rely on: databases, Redis, Docker, screen sharing, WordPress, Asterisk (and plants left there)
 #  10. traces of those attacks in the machine's own logs and shell histories: password guessing, exploit requests,
 #      AI agent marks, worm commands, database ransom
 #  11. passwords in this machine's setting files, against the passwords attackers tried on our decoys
@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.7.1"
+VERSION="1.7.2"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -432,7 +432,7 @@ yummycandybar.st	the name the cozykoala bot's December build asks for its contro
 rudolphrescueshop.st	the name the cozykoala bot's December build asks for the server that collects guessed passwords and hands out the bot
 193.160.32.188	a control server of the cozykoala bot (it answered as one on 24 December, on port 8388)
 103.149.87.59	a control server of the cozykoala bot (it has given a stand-in of ours orders)
-103.146.123.215	a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)
+103.146.123.215	a control server of the cozykoala bot (it gave a stand-in of ours orders on 25 December, on port 8443)
 195.85.115.115	a control server of the cozykoala bot (its DNS record names it and the bot tried it in our sealed lab; we have not seen it answer)
 103.153.68.126	the cozykoala bot's download server (HTTP, TFTP and FTP); it also receives the passwords the bots guess
 213.177.179.173	the Hagaseca worm's control server since 23 December (test.hagaseca.com, port 443)
@@ -447,19 +447,25 @@ ihatecats.ch	one of the seven names the cozykoala bot's build for video recorder
 ihatekitty.com	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
 makka.ax	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
 162.248.101.86	a control server of the cozykoala bot (it has given a stand-in of ours orders since 25 December, on port 2086)
-162.248.101.93	a control server of the cozykoala bot (it answered a connection of ours with an order on 24 December, on port 2086)
+162.248.101.93	a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2086, 5555, 6969 and 8080)
 162.248.101.136	a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)
+103.163.215.1	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 5060)
+103.163.215.109	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 16385)
+162.248.101.77	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 6881 and 8008)
 107.150.98.56	a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)
 drisneycdn.com	the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name
-72.56.52.9	the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69)
+72.56.52.9	the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69); it gave a stand-in of ours orders at the end of December
 151.244.111.16	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
 31.57.225.121	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
-38.134.148.245	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
-82.27.100.199	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
+38.134.148.245	an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)
+82.27.100.199	an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)
 EOF
 namednote() { awk -F '\t' -v k="$1" '$1 == k {print $2; exit}' "$WORK/named"; }   # server -> what it is, or nothing
 { awk -F '\t' '{ v = $3; if ($2 == "ip:port") sub(/:[0-9]+$/, "", v); if ($2 == "url") { sub(/^[a-z]+:\/\//, "", v); sub(/[\/:].*$/, "", v) } print v }' "$WORK/control"
   awk -F '\t' '{print $1}' "$WORK/named"; } | sort -u > "$WORK/needles"
+# 1.7.2: the same as patterns that match a whole address only: 103.163.215.1 must not be found in 103.163.215.100.
+needle_rx() { sed -E 's/[][\.*^$+?(){}|]/\\&/g; s/^[0-9]+(\\\.[0-9]+){3}$/(^|[^0-9.])&([^0-9]|$)/'; }
+grep -v '^$' "$WORK/needles" | needle_rx > "$WORK/needles.rx"
 if [ ! -s "$WORK/needles" ]; then info "The list has no malware servers at the moment."; else
   awk -F '\t' '{print $2}' "$WORK/conns" | sort -u > "$WORK/peers"
   if grep -F -x -f "$WORK/needles" "$WORK/peers" > "$WORK/peerhits" 2>/dev/null && [ -s "$WORK/peerhits" ]; then
@@ -473,7 +479,8 @@ if [ ! -s "$WORK/needles" ]; then info "The list has no malware servers at the m
   for f in /etc/crontab /etc/cron.d /etc/cron.hourly /etc/cron.daily /var/spool/cron /etc/rc.local /etc/systemd/system /etc/init.d \
            /Library/LaunchDaemons /Library/LaunchAgents "$HOME/Library/LaunchAgents" "$HOME/.bashrc" "$HOME/.profile" "$HOME/.zshrc" "$HOME/.bash_profile"; do
     [ -e "$f" ] || continue
-    grep -r -I -l -F -f "$WORK/needles" "$f" 2>/dev/null | head -n 20 | while read -r hit; do
+    grep -r -I -l -F -f "$WORK/needles" "$f" 2>/dev/null | head -n 200 | while read -r hit; do
+      grep -q -E -f "$WORK/needles.rx" "$hit" 2>/dev/null || continue
       echo "$hit" >> "$WORK/starthits"
     done
   done
@@ -485,11 +492,11 @@ if [ ! -s "$WORK/needles" ]; then info "The list has no malware servers at the m
   else ok "No start-up or timer entry mentions a malware server."; fi
   # A hosts line that sends a malware name to 0.0.0.0 or 127.0.0.1 is a block, not a sign of trouble; any other address is.
   if [ -r /etc/hosts ]; then
-    awk '!/^[ \t]*#/ && $1 !~ /^(0\.0\.0\.0|127\.|::1$|::$)/' /etc/hosts | grep -F -f "$WORK/needles" > "$WORK/hostshits" 2>/dev/null
+    awk '!/^[ \t]*#/ && $1 !~ /^(0\.0\.0\.0|127\.|::1$|::$)/' /etc/hosts | grep -E -f "$WORK/needles.rx" > "$WORK/hostshits" 2>/dev/null
     if [ -s "$WORK/hostshits" ]; then
       while IFS= read -r line; do warn "/etc/hosts points a malware server name at an address: $line"; done < "$WORK/hostshits"
       more "Something wrote this line so the name always resolves. If you did not, treat the machine as broken into."
-      while IFS="$TAB" read -r v note; do grep -q -F -e "$v" "$WORK/hostshits" && more "$v is $note."; done < "$WORK/named"
+      while IFS="$TAB" read -r v note; do grep -q -E -e "$(printf '%s\n' "$v" | needle_rx)" "$WORK/hostshits" && more "$v is $note."; done < "$WORK/named"
     fi
   fi
   [ $ROOT = 1 ] || more "Without administrator rights some timer folders cannot be read."
@@ -592,7 +599,7 @@ if [ ! -s "$WORK/addr" ]; then skip "The address list could not be downloaded.";
     FOUND=0
     while IFS="$TAB" read -r _ cve product pattern seen where; do
       [ "$where" = "product" ] && continue   # also the product's everyday address: not an attempt
-      case "$cve" in CVE-2026-63030|CVE-2026-49772|CVE-2020-24186|CVE-2020-10196|CVE-2023-5360|CVE-2021-24284) continue ;; esac   # the 1.6.0 checks further down say more
+      case "$cve" in CVE-2026-63030|CVE-2026-49772|CVE-2020-24186|CVE-2020-10196|CVE-2023-5360|CVE-2021-24284|CVE-2026-93616) continue ;; esac   # the 1.6.0 and 1.7.2 checks further down say more
       total="$(grep -c -i -E -e "$pattern" "$WORK/web" 2>/dev/null || true)"
       [ "${total:-0}" -gt 0 ] 2>/dev/null || continue
       FOUND=1
@@ -1417,7 +1424,39 @@ while IFS= read -r r; do
   info "WordPress found in $r. Attackers guessed the admin password through wp-login.php and xmlrpc.php on our decoy (admin/admin, the site name), then published posts or uploaded a plugin."
   more "Use a long unique admin password and two-step sign-in; sh acidripp-scan.sh --check-password tells you if a password is one they try."
 done < "$WORK/wproots"
-[ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ] || ok "No Redis, PostgreSQL, MySQL, Docker, screen sharing or WordPress setting of the kind these attacks need."
+# 1.7.2: back doors other people planted in FreePBX and Asterisk web panels, which a scanner looked for on 30 and 31 December.
+for f in /var/www/html/_asterisk/graph.php /var/www/html/assets/graph.php /var/www/html/recordings/graph.php \
+         /var/www/html/_asterisk/phpversions.php /var/www/html/assets/phpversions.php /var/www/html/recordings/phpversions.php; do
+  [ -f "$f" ] || continue
+  look "$f exists. On 30 and 31 December a scanner asked our decoy for back doors under names like this one, which other people had planted on phone servers. We know of no FreePBX file by that name."
+  more "Read the file. If you did not put it there and this machine runs FreePBX or Asterisk, treat the machine as broken into and change the manager and all SIP passwords."
+done
+# 1.7.2: Asterisk's manager (AMI, TCP 5038) open to every address, with accounts no address list limits. Only the names of
+# the settings are read: no password is kept, compared or shown. Asterisk joins [name](template) sections, so this does too.
+for d in /etc/asterisk /usr/local/etc/asterisk /opt/homebrew/etc/asterisk; do
+  [ -e "$d/manager.conf" ] || { [ ! -d "$d" ] || [ -x "$d" ] || skip "Asterisk's settings in $d cannot be read without administrator rights."; continue; }
+  [ -r "$d/manager.conf" ] || { skip "$d/manager.conf cannot be read without administrator rights."; continue; }
+  set -- "$d/manager.conf"
+  for f in "$d/manager_additional.conf" "$d/manager_custom.conf" "$d"/manager.d/*.conf; do [ -f "$f" ] && [ -r "$f" ] && set -- "$@" "$f"; done
+  N="$(awk '
+    FNR == 1 { cur = "" }
+    { sub(/;.*/, ""); gsub(/^[ \t]+|[ \t\r]+$/, "") }
+    /^\[/ { cur = $0; sub(/^\[/, "", cur); sub(/\].*/, "", cur); opt = $0; sub(/^[^]]*\]/, "", opt); gsub(/[() \t]/, "", opt)
+      names[cur] = 1; m = split(opt, o, ",")
+      for (i = 1; i <= m; i++) { if (o[i] == "!") tpl[cur] = 1; else if (o[i] != "+") { if (o[i] in lim) lim[cur] = 1; if (o[i] in sec) sec[cur] = 1 } }
+      next }
+    !index($0, "=") || cur == "" { next }
+    { k = $0; sub(/[ \t]*=.*/, "", k); k = tolower(k) }
+    k == "secret" { sec[cur] = 1 }
+    k == "permit" || k == "deny" || k == "acl" { lim[cur] = 1 }
+    cur == "general" && (k == "enabled" || k == "bindaddr") { v = $0; sub(/^[^=]*=>?[ \t]*/, "", v); gen[k] = tolower(v) }
+    END { n = 0; for (c in names) if (c != "general" && (c in sec) && !(c in lim) && !(c in tpl)) n++
+      if (gen["enabled"] ~ /^(yes|true|y|t|1|on)$/ && gen["bindaddr"] ~ /^(0\.0\.0\.0|::|\[::\])$/) print n; else print 0 }' "$@" 2>/dev/null)"
+  [ "${N:-0}" -gt 0 ] 2>/dev/null || continue
+  look "Asterisk's manager (TCP 5038) is set to answer on every address of this machine ($d/manager.conf), and $N of its accounts have no permit or deny line. Whoever guesses one of those passwords controls the phone system."
+  more "Set bindaddr = 127.0.0.1, or give every account deny and permit lines, and close TCP port 5038 to the internet. If the port was reachable, change the manager and all SIP passwords. A firewall may already block it; this check read the setting only, and shows no password."
+done
+[ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ] || ok "No Redis, PostgreSQL, MySQL, Docker, screen sharing, WordPress or Asterisk setting of the kind these attacks need."
 
 # ---- 10. traces of the attacks in the logs -----------------------------------------------------------
 head1 "10. Traces of the attacks we recorded in this machine's logs"
@@ -1589,6 +1628,18 @@ EOF
     u == "/v2/" && c[ip] && d[ip] == day && t - tc[ip] <= 10 && !(ip in hit) { hit[ip] = 1; n++ }
     { c[ip] = 0; last[ip] = t; d[ip] = day } END { print n + 0 }' "$WORK/web")"
   [ "$N" -gt 0 ] && { look "$N addresses asked this container registry for the list of all images (/v2/_catalog) and only then for /v2/: the order in which the tool that collects exposed secrets tries a stolen registry login. Docker asks for /v2/ first."; more "Worth a look, not proof. If you do not know the address, change the registry password and check which images hold secrets. Paper: $HARV"; }
+  # 1.7.2: back doors other people planted in FreePBX and Asterisk web panels (30 and 31 December). Other names the same
+  # scanner asked for, such as /admin/views/config.php, exist in ordinary installs and are not told.
+  awk '{ u = $7; sub(/^https?:\/\/[^\/]*/, "", u); sub(/\?.*/, "", u) }
+    u ~ /^\/(_asterisk|assets|recordings)\/graph\.php$|^\/(_asterisk|assets)\/phpversions\.php$/ { n++; if ($9 ~ /^2/) g++ }
+    END { print n + 0, g + 0 }' "$WORK/web" > "$WORK/pbx"
+  read -r N good < "$WORK/pbx"
+  if [ "$good" -gt 0 ]; then
+    warn "$good of $N requests for graph.php or phpversions.php in the folders _asterisk, assets or recordings were answered with success. We know of no FreePBX file by that name: on 30 and 31 December a scanner asked our decoy for these, back doors other people had planted on phone servers."
+    more "If this machine runs FreePBX or Asterisk and the file is not yours, treat the machine as broken into and change the manager and all SIP passwords. If your site has a page of its own by this name, or answers every address with a normal page, this is a false alarm."
+  elif [ "$N" -gt 0 ]; then
+    info "$N requests in the log ask for graph.php or phpversions.php in the folders _asterisk, assets or recordings, none answered with success: a scanner looks for back doors other people planted on phone servers. We know of no FreePBX file by that name."
+  fi
   # A njRAT client hello (fields split by |'|'|) sent to a web port: on our decoy on 19 December it came from a scanner
   # replaying a known sample's hello to find njRAT control panels, not from an infected machine.
   N="$(grep -c -F "ll|'|'|" "$WORK/web" 2>/dev/null || true)"
@@ -1676,6 +1727,24 @@ while IFS= read -r f; do
       END { print c + 0 }' "$f" 2>/dev/null)"
     [ "${N:-0}" -gt 0 ] 2>/dev/null && { warn "$f shows $N times a list of all tables with LIMIT 100, followed by LIMIT 30 on two or more tables named users, payments, api_keys or sessions: the statements the tool that collects exposed secrets has sent since 25 December, after it signed in with a password from a file."; more "Unless a program of yours sends exactly these, change every database password and every key in those tables, and close the database to the internet. Paper: $HARV"; }
   fi
+  # 1.7.2: whole tables copied out of PostgreSQL after a guessed or stolen sign-in (31 December). The names are compared here
+  # to count the tables and are not copied into the report.
+  if grep -q -i -F 'limit 50001)' "$f" 2>/dev/null; then
+    awk '{ l = tolower($0); gsub(/""/, "\"", l) }
+      match(l, /copy \(select \* from .* limit 50001\) to stdout with csv header/) {
+        t = substr(l, RSTART + 20, RLENGTH - 20); n++
+        if (match(t, /^("[^"]*"|[^ ."]+)(\.("[^"]*"|[^ ."]+))*/)) t = substr(t, 1, RLENGTH)
+        gsub(/"/, "", t); if (!(t in s)) { s[t] = 1; k++ } }
+      END { print n + 0, k + 0 }' "$f" > "$WORK/copyout" 2>/dev/null
+    read -r N R < "$WORK/copyout"
+    if [ "${R:-0}" -ge 2 ]; then
+      warn "$f holds $N statements that copy $R different tables out with exactly LIMIT 50001 (COPY (SELECT * ...) TO STDOUT WITH CSV HEADER): what a visitor sent to our decoy on 31 December, after signing in with a guessed or stolen password."
+      more "Unless a program of yours sends exactly these, treat what was in those tables as copied. Change every database password and every secret kept in them, check which address signed in just before, and close the database to the internet."
+    elif [ "${N:-0}" -gt 0 ]; then
+      look "$f holds $N statements that copy a table out with exactly LIMIT 50001 (COPY (SELECT * ...) TO STDOUT WITH CSV HEADER): what a visitor sent to our decoy on 31 December, after signing in with a guessed or stolen password."
+      more "Worth a look, not proof: a program of yours can send the same. Check which address signed in just before; if you do not know it, treat the table as copied, change the database passwords and close the database to the internet."
+    fi
+  fi
 done < "$WORK/dblogs"
 for d in /var/lib/mysql /var/lib/mariadb /usr/local/var/mysql /opt/homebrew/var/mysql; do
   [ -d "$d" ] || continue
@@ -1737,6 +1806,7 @@ done
 GOHASSH=01ca35584ad5a1b66cf6a9846b5b2821
 # 1.6.1: the password guesser of 23 and 24 December: one program, 20 addresses, four root passwords a session, a different
 # OpenSSH version claimed each time. A real OpenSSH changes its fingerprint between old and new versions; this one does not.
+# 1.7.2: from 26 to 28 December, from four addresses, a program with the same fingerprint ran numbered checks after signing in.
 ROTHASSH=f02b0c4629050efa53687c1acd216b58
 : > "$WORK/netlogs"; : > "$WORK/syslogs"
 for d in /opt/zeek/logs/current /usr/local/zeek/logs/current /var/log/zeek/current /nsm/zeek/logs/current; do
@@ -1764,11 +1834,73 @@ while IFS= read -r f; do
         if (c && NF > 3) v = $c
         else if ((i = index($0, "\"client\":"))) { v = substr($0, i); if ((j = index(v, "\"server\":"))) v = substr(v, 1, j - 1) }
         if (match(v, /OpenSSH_[0-9]+\.[0-9]+(p[0-9]+)?/)) print substr(v, RSTART, RLENGTH) }' "$f" 2>/dev/null | sort -u | wc -l | tr -d ' ')"
-    look "$f has $N SSH connections with the client fingerprint (HASSH) $ROTHASSH: the password guesser that tried four root passwords a session on our decoy on 23 and 24 December, from 20 addresses."
+    look "$f has $N SSH connections with the client fingerprint (HASSH) $ROTHASSH: the password guesser that tried four root passwords a session on our decoy on 23 and 24 December, from 20 addresses. Since 26 December the same fingerprint belongs to a program that, once signed in, runs 29 numbered checks in one command to tell a real server from a decoy."
     [ "${V:-0}" -lt 2 ] || more "Here the same fingerprint claims to be $V different versions of OpenSSH, as that tool does."
     more "Worth a look, not proof. Check whether those addresses signed in (above) and use keys instead of passwords for root."
   fi
 done < "$WORK/netlogs"
+# 1.7.2: the check for CVE-2026-93616 on Check Point management servers (29 December, TCP 19009), in web server, proxy and
+# sensor logs. Requests from inside the network are left out: Check Point's own machines may use the same address.
+for f in /var/log/squid/access.log /var/log/squid/access.log.1 /var/log/squid3/access.log /var/log/haproxy.log /var/log/haproxy.log.1; do [ -f "$f" ] && [ -r "$f" ] && echo "$f"; done > "$WORK/proxylogs"
+cat "$WORK/weblogs" "$WORK/proxylogs" "$WORK/netlogs" | sort -u | while IFS= read -r f; do
+  grep -q -a -i 'cpmws.*upgradesvcremote' "$f" 2>/dev/null || continue
+  grep -a -i -E '^#fields|cpmws.*upgradesvcremote' "$f" 2>/dev/null | awk '
+    function pub(a,  p) {   # an address outside the private, shared (100.64 to 100.127) and local ranges
+      sub(/^::[fF][fF][fF][fF]:/, "", a)
+      if (a ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { split(a, p, "."); return !(p[1] == 10 || p[1] == 127 || p[1] == 0 || (p[1] == 169 && p[2] == 254) || (p[1] == 192 && p[2] == 168) || (p[1] == 172 && p[2] >= 16 && p[2] <= 31) || (p[1] == 100 && p[2] >= 64 && p[2] <= 127)) }
+      return a ~ /:.*:/ && tolower(a) !~ /^(f[cd]|fe[89ab]|::1$|::$)/ }
+    function val(k,  v) {   # the value of a JSON key
+      if (!match($0, "\"" k "\": ?\\[?\"?")) return ""
+      v = substr($0, RSTART + RLENGTH); if (substr($0, RSTART + RLENGTH - 1, 1) == "\"") sub(/".*/, "", v); else sub(/[],}].*/, "", v); return v }
+    /^#fields/ { m = split($0, c, "\t"); for (i = 2; i <= m; i++) col[c[i]] = i - 1; zeek = 1; next }
+    { ip = ""; u = ""; a = ""; st = "" }
+    /^[ \t]*[{]/ {
+      gsub(/\\\//, "/"); if ($0 ~ /"event_type": ?"/ && $0 !~ /"event_type": ?"http"/) next
+      ip = val("src_ip"); if (ip == "") ip = val("id\\.orig_h"); if (ip == "") ip = val("client_ip"); if (ip == "") ip = val("remote_ip")
+      u = val("url"); if (u == "") u = val("uri")
+      a = val("http_user_agent"); if (a == "") a = val("user_agent"); if (a == "") a = val("User-Agent")
+      st = val("status"); if (st == "") st = val("status_code") }
+    u == "" && zeek { split($0, t, "\t"); ip = t[col["id.orig_h"]]; u = t[col["uri"]]; a = t[col["user_agent"]]; st = t[col["status_code"]] }
+    u == "" && $4 ~ /^[A-Z_]+\/[0-9][0-9][0-9]$/ { ip = $3; u = $7; st = $4; sub(/.*\//, "", st) }   # Squid
+    u == "" && match($0, /"[A-Z]+ [^ "]+/) {
+      u = substr($0, RSTART, RLENGTH); sub(/^[^ ]* /, "", u); rest = substr($0, RSTART + RLENGTH); split($0, q, "\""); a = q[6]
+      if (match(rest, /^[^"]*" [0-9][0-9][0-9] /)) st = substr(rest, RLENGTH - 3, 3)
+      else if (match($0, / [0-9+-]+(\/[0-9+-]+)+ [1-5][0-9][0-9] /)) st = substr($0, RSTART + RLENGTH - 4, 3)   # HAProxy
+      if ($1 ~ /^[0-9a-fA-F:]*:[0-9a-fA-F:.]*$/) ip = $1
+      for (i = 1; i <= 8 && ip == ""; i++) { v = $i; sub(/:[0-9]+$/, "", v); if (v ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) ip = v } }
+    { u = tolower(u); sub(/^https?:\/\/[^\/]*/, "", u) }
+    u !~ /^\/cpmws\/upgradesvcremote([\/?]|$)/ || !pub(ip) { next }
+    { n++; if (!(ip in s)) { s[ip] = 1; d++ }; ok = (st ~ /^2/); g += ok }
+    (" " tolower(a) " ") ~ /[^a-z0-9.](scanp\/1\.0|hv-cpm-chain)[^a-z0-9.]/ { k++; gk += ok }
+    END { print n + 0, d + 0, g + 0, k + 0, gk + 0 }' > "$WORK/cpm" 2>/dev/null
+  read -r N na good marks gm < "$WORK/cpm"
+  [ "${N:-0}" -gt 0 ] 2>/dev/null || continue
+  msg="$f shows $N requests for /cpmws/UpgradeSvcRemote from $na public addresses, $good answered with success: a check for CVE-2026-93616 on Check Point management servers."
+  [ "$marks" = 0 ] || msg="$msg $marks of them carry the name scanp/1.0 or hv-cpm-chain, as the check that reached our decoy on 29 December did."
+  if [ "$gm" -gt 0 ]; then warn "$msg"; else look "$msg"; fi
+  more "The request only tests whether the server is patched; it does not show a break-in. If this is, or protects, a Check Point management server, read the vendor's advisory sk1000171 and install a fixed version: R81.10 Take 192, R81.20 Take 170, R82 Take 127, R82.10 Take 45 (R80 and R81 get no fix). The flaw has been exploited since July 2026: close TCP port 19009 to the internet. On any other server there is nothing to update. Our page: $BASE/en/vulnerabilities/cve-2026-93616/"
+done
+# 1.7.2: sign-ins to Asterisk's manager (AMI) from public addresses. On 29 December a visitor who had guessed a manager login
+# on our decoy asked for sip.conf, the file with every phone's password. One sign-in can stand in all three logs.
+: > "$WORK/astlogs"
+for d in /var/log/asterisk /usr/local/var/log/asterisk /opt/homebrew/var/log/asterisk; do
+  [ -d "$d" ] || continue
+  { [ -r "$d" ] && [ -x "$d" ]; } || { skip "Asterisk's logs in $d cannot be read without administrator rights."; continue; }
+  for f in "$d"/messages* "$d"/full* "$d"/security*; do
+    case "$f" in *.gz|*.bz2|*.xz|*.zst) continue ;; esac
+    [ -f "$f" ] && [ -r "$f" ] && echo "$f" >> "$WORK/astlogs"
+  done
+done
+while IFS= read -r f; do
+  awk 'match($0, /Manager \047[^\047]*\047 logged on from [^ ]+/) { a = substr($0, RSTART, RLENGTH); sub(/.* /, "", a); print a; next }
+    /SecurityEvent="SuccessfulAuth"/ && /Service="AMI"/ && match($0, /RemoteAddress="[^"]*"/) { split(substr($0, RSTART, RLENGTH), p, "/"); print p[3] }' "$f" 2>/dev/null
+done < "$WORK/astlogs" | tr -d '[]' | sed 's/^::ffff://' | grep -E '^[0-9]+(\.[0-9]+){3}$|^[0-9a-fA-F]*:[0-9a-fA-F:]+$' \
+  | grep -v -i -E '^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2[0-9]|3[01])\.|^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|^f[cd]|^fe[89ab]|^::1?$' | sort -u > "$WORK/astips"
+if [ -s "$WORK/astips" ]; then
+  N="$(count "$WORK/astips")"
+  look "Asterisk's logs show manager sign-ins (TCP 5038) from $N public addresses: $(head -n 5 "$WORK/astips" | awk '{printf "%s%s", (NR > 1 ? ", " : ""), $1}')$([ "$N" -le 5 ] || echo ' and others')."
+  more "On 29 December a visitor who had guessed a manager login on our decoy asked for /etc/asterisk/sip.conf, the file with every phone's password. If you do not know these addresses, change the manager password and all SIP passwords, look for calls you did not make, and close TCP port 5038 to the internet."
+fi
 # 1.6.1: what a network sensor, a firewall or a DNS server on this machine recorded about the bot, for any device behind it.
 CAMRX='mount +-[^"]{0,80}185\.81\.115\.158:|umount +-f +b *;.{0,40}mount +-'
 CZNAME='(yummycandybar|rudolphrescueshop|cozykoala)(\.|\(2\))st([^a-z0-9]|$)'
@@ -1858,10 +1990,27 @@ histcheck W "/bin/busybox UNSTABLE" "/bin/busybox UNSTABLE was run here: the mar
 histcheck W "\./\.rrfxd telnet|rm -rf \.rrfxd \.d|(wget|curl|tftp|ftpget) .*103\.153\.68\.126" "The cozykoala bot's commands were run here: its download from 103.153.68.126, or its file .rrfxd started with the word telnet. Paper: $COZY"
 histcheck W "mount .*185\.81\.115\.158:/" "A folder was mounted here from 185.81.115.158, the server whose share the camera attack of 23 December mounts to run a script from it."
 histcheck W "tftp .*72\.56\.52\.9|drisneycdn\.com:7768/" "KATARU's download command was run here: a script or program from 72.56.52.9 or drisneycdn.com, the way this bot takes over routers. Paper: $KATARU"
+# 1.7.2: the numbered checks (26 to 28 December). A digit or a variable must follow, so a search for the marker does not count.
+# The audit log writes a command that holds blanks in hex: 5F5F535348425F is __SSHB_.
+SSHB='__SSHB_([0-9]|[$%{])'
+SSHBMORE="Unless you ran it, someone has a working login for this machine: change that password, use keys, and check who signed in at that time."
+histcheck W "$SSHB" "Commands of a program that ran numbered checks, each between the markers __SSHB_<number>__ and __SSHE_<number>_<exit code>__, were run here. It did the same on our decoy from 26 to 28 December, right after signing in over SSH. $SSHBMORE"
+for f in /var/log/audit/audit.log /var/log/audit/audit.log.1; do
+  [ -r "$f" ] && grep -q -a -E "$SSHB|5F5F535348425F(3[0-9]|24|25|7B)" "$f" 2>/dev/null || continue
+  warn "$f shows a program that ran numbered checks between the markers __SSHB_<number>__ and __SSHE_<number>_<exit code>__, as one did on our decoy from 26 to 28 December, right after signing in over SSH."
+  more "$SSHBMORE"
+done
+for f in /home/cowrie/cowrie/var/log/cowrie/cowrie.json /opt/cowrie/var/log/cowrie/cowrie.json; do
+  [ -r "$f" ] || continue
+  N="$(grep -a -E "$SSHB" "$f" 2>/dev/null | grep -o -E '"src_ip": ?"[^"]*"' | sort -u | wc -l | tr -d ' ')"
+  [ "${N:-0}" -gt 0 ] || continue
+  look "$f shows numbered checks between the markers __SSHB_<number>__ from $N addresses: the program that signed in to our decoy over SSH from 26 to 28 December."
+  more "This log belongs to a honeypot, so the commands did not run on this machine itself. Block those addresses and check that none of them signed in anywhere else."
+done
 histcheck L "echo ___DONE_[0-9]+___" "Commands ending in echo ___DONE_<number>___ were run here. The AI agent that named itself ARTEX marked the end of each command's output this way after logging in to our decoy; other tools print such markers too, so this is a possible AI agent, not proof."
 if [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$SIGNS_BEFORE" ]; then :
-elif [ -s "$WORK/auth" ] || [ -s "$WORK/web" ] || [ -s "$WORK/dblogs" ]; then ok "No guessing wave, guessed sign-in, exploit request or ransom trace of the kinds we recorded in the logs read."
-else info "No sign-in, web, database or Redis log was readable$([ $ROOT = 1 ] || echo '; run with sudo to include them')."; fi
+elif [ -s "$WORK/auth" ] || [ -s "$WORK/web" ] || [ -s "$WORK/dblogs" ] || [ -s "$WORK/astlogs" ]; then ok "No guessing wave, guessed sign-in, exploit request or ransom trace of the kinds we recorded in the logs read."
+else info "No sign-in, web, database, Redis or Asterisk log was readable$([ $ROOT = 1 ] || echo '; run with sudo to include them')."; fi
 
 # ---- 11. passwords in setting files -------------------------------------------------------------------
 head1 "11. Passwords in setting files, against the passwords attackers tried"
