@@ -342,7 +342,7 @@ env:
     1 of 3 requests for graph.php or phpversions.php
     LOOK  @pg172a.log holds 2 statements that copy a table out with exactly LIMIT 50001
     WARN  @pg172b.log holds 3 statements that copy 2 different tables out with exactly LIMIT 50001
-    runs 29 numbered checks in one command
+    runs 29 numbered checks to tell a real server from a decoy. Many other programs have it too
   # The shell scanner only: Asterisk, the planted files, Zeek and proxy logs, and the markers of the numbered checks.
   NEW_CHECKS_172_UNIX: |
     http.log shows 1 requests for /cpmws/UpgradeSvcRemote from 1 public addresses, 1 answered with success
