@@ -252,7 +252,7 @@ env:
     /var/log/suricata/eve.json shows 1 connections to 162.248.101.136, a control server of the cozykoala bot
     /var/log/suricata/eve.json shows 1 connections to 107.150.98.56, a control server of the cozykoala bot
     /var/log/suricata/eve.json shows 1 connections to 72.56.52.9, the KATARU bot's fixed server
-    /var/log/suricata/eve.json shows 1 connections to 151.244.111.16, an address the KATARU bot's name led to
+    /var/log/suricata/eve.json shows 1 connections to 151.244.111.16, a control server of the KATARU bot (control on TCP 443; it gave a stand-in of ours orders
     /var/log/suricata/eve.json shows 1 connections to 31.57.225.121, an address the KATARU bot's name led to
     /var/log/suricata/eve.json shows 1 connections to 38.134.148.245, an address the KATARU bot's name led to
     /var/log/suricata/eve.json shows 1 connections to 82.27.100.199, an address the KATARU bot's name led to
@@ -298,7 +298,7 @@ env:
     eve.json shows 1 connections to 162.248.101.136, a control server of the cozykoala bot
     eve.json shows 1 connections to 107.150.98.56, a control server of the cozykoala bot
     eve.json shows 1 connections to 72.56.52.9, the KATARU bot's fixed server
-    eve.json shows 1 connections to 151.244.111.16, an address the KATARU bot's name led to
+    eve.json shows 1 connections to 151.244.111.16, a control server of the KATARU bot (control on TCP 443; it gave a stand-in of ours orders
     eve.json shows 1 connections to 31.57.225.121, an address the KATARU bot's name led to
     eve.json shows 1 connections to 38.134.148.245, an address the KATARU bot's name led to
     eve.json shows 1 connections to 82.27.100.199, an address the KATARU bot's name led to

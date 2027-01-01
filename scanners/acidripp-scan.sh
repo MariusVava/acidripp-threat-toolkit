@@ -457,7 +457,6 @@ makka.ax	one of the seven names the cozykoala bot's build for video recorders as
 107.150.98.56	a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)
 drisneycdn.com	the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name
 72.56.52.9	the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69); it gave a stand-in of ours orders at the end of December
-151.244.111.16	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
 31.57.225.121	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
 38.134.148.245	an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)
 82.27.100.199	an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)
