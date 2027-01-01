@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.7.3"
+VERSION="1.7.4"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -447,11 +447,13 @@ ihatecats.ch	one of the seven names the cozykoala bot's build for video recorder
 ihatekitty.com	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
 makka.ax	one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time
 162.248.101.86	a control server of the cozykoala bot (it has given a stand-in of ours orders since 25 December, on port 2086)
-162.248.101.93	a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2086, 5555, 6969 and 8080)
+162.248.101.93	a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2083, 2086, 5555, 6969 and 8080)
 162.248.101.136	a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)
 103.163.215.1	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 5060)
-103.163.215.109	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 16385)
+103.163.215.109	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 2052, 7070 and 16385)
 162.248.101.77	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 6881 and 8008)
+162.248.101.134	a control server of the cozykoala bot (it gave a stand-in of ours orders on 31 December, on port 8086)
+162.248.100.153	a control server of the cozykoala bot (it has given a stand-in of ours orders since 31 December, on port 5555)
 107.150.98.56	a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)
 drisneycdn.com	the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name
 72.56.52.9	the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69); it gave a stand-in of ours orders at the end of December
@@ -459,6 +461,7 @@ drisneycdn.com	the name the KATARU bot (akataru generation) asks for its control
 31.57.225.121	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
 38.134.148.245	an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)
 82.27.100.199	an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)
+151.244.111.16	a control server of the KATARU bot (control on TCP 443; it gave a stand-in of ours orders on 31 December)
 EOF
 namednote() { awk -F '\t' -v k="$1" '$1 == k {print $2; exit}' "$WORK/named"; }   # server -> what it is, or nothing
 { awk -F '\t' '{ v = $3; if ($2 == "ip:port") sub(/:[0-9]+$/, "", v); if ($2 == "url") { sub(/^[a-z]+:\/\//, "", v); sub(/[\/:].*$/, "", v) } print v }' "$WORK/control"
@@ -1990,21 +1993,42 @@ histcheck W "/bin/busybox UNSTABLE" "/bin/busybox UNSTABLE was run here: the mar
 histcheck W "\./\.rrfxd telnet|rm -rf \.rrfxd \.d|(wget|curl|tftp|ftpget) .*103\.153\.68\.126" "The cozykoala bot's commands were run here: its download from 103.153.68.126, or its file .rrfxd started with the word telnet. Paper: $COZY"
 histcheck W "mount .*185\.81\.115\.158:/" "A folder was mounted here from 185.81.115.158, the server whose share the camera attack of 23 December mounts to run a script from it."
 histcheck W "tftp .*72\.56\.52\.9|drisneycdn\.com:7768/" "KATARU's download command was run here: a script or program from 72.56.52.9 or drisneycdn.com, the way this bot takes over routers. Paper: $KATARU"
-# 1.7.2: the numbered checks (26 to 28 December). A digit or a variable must follow, so a search for the marker does not count.
-# The audit log writes a command that holds blanks in hex: 5F5F535348425F is __SSHB_.
+# 1.7.2: the numbered checks (26 December to 1 January). A digit or a variable must follow, so a search for the marker does not count.
+# 1.7.4: on 1 January the same program also wrote a file and read it back over a second sign-in: /tmp/.x369_persist_ and ten
+# letters or digits. The whole name must be there, so a search for its first part does not count.
+# The audit log writes a command that holds blanks in hex: 5F5F535348425F is __SSHB_, 2F746D702F2E783336395F706572736973745F is /tmp/.x369_persist_.
 SSHB='__SSHB_([0-9]|[$%{])'
-SSHBMORE="Unless you ran it, someone has a working login for this machine: change that password, use keys, and check who signed in at that time."
-histcheck W "$SSHB" "Commands of a program that ran numbered checks, each between the markers __SSHB_<number>__ and __SSHE_<number>_<exit code>__, were run here. It did the same on our decoy from 26 to 28 December, right after signing in over SSH. $SSHBMORE"
+X369='/tmp/\.x369_persist_[A-Za-z0-9]{10}'
+SSHBMORE="Unless you ran it, someone has a working login for this machine: change that password, use keys, and check who signed in at that time. Paper: $BASE/en/research/malware-analysis/ssh-honeypot-detector/"
+histcheck W "$SSHB" "Commands of a program that ran numbered checks, each between the markers __SSHB_<number>__ and __SSHE_<number>_<exit code>__, were run here. It did the same on our decoy from 26 December to 1 January, right after signing in over SSH. $SSHBMORE"
+histcheck W "$X369" "A file /tmp/.x369_persist_<10 characters> was written or read here: the same program's test, after its numbered checks, whether a file stays from one sign-in to the next. $SSHBMORE"
 for f in /var/log/audit/audit.log /var/log/audit/audit.log.1; do
-  [ -r "$f" ] && grep -q -a -E "$SSHB|5F5F535348425F(3[0-9]|24|25|7B)" "$f" 2>/dev/null || continue
-  warn "$f shows a program that ran numbered checks between the markers __SSHB_<number>__ and __SSHE_<number>_<exit code>__, as one did on our decoy from 26 to 28 December, right after signing in over SSH."
+  [ -r "$f" ] || continue
+  if grep -q -a -E "$SSHB|5F5F535348425F(3[0-9]|24|25|7B)" "$f" 2>/dev/null; then
+    warn "$f shows a program that ran numbered checks between the markers __SSHB_<number>__ and __SSHE_<number>_<exit code>__, as one did on our decoy from 26 December to 1 January, right after signing in over SSH."
+    more "$SSHBMORE"
+  fi
+  if grep -q -a -E "$X369|2F746D702F2E783336395F706572736973745F(3[0-9]|[46][1-9A-F]|[57][0-9A]){10}" "$f" 2>/dev/null; then
+    warn "$f shows a command on a file /tmp/.x369_persist_<10 characters>: the test, after the numbered checks, whether a file stays from one sign-in to the next."
+    more "$SSHBMORE"
+  fi
+done
+# The program removes the file over its second sign-in; one that is still there means that step did not come.
+for f in /tmp/.x369_persist_*; do
+  [ -f "$f" ] || continue
+  warn "$f exists: a program that signs in over SSH with a guessed password writes it to see whether a file stays from one sign-in to the next."
   more "$SSHBMORE"
 done
 for f in /home/cowrie/cowrie/var/log/cowrie/cowrie.json /opt/cowrie/var/log/cowrie/cowrie.json; do
   [ -r "$f" ] || continue
   N="$(grep -a -E "$SSHB" "$f" 2>/dev/null | grep -o -E '"src_ip": ?"[^"]*"' | sort -u | wc -l | tr -d ' ')"
+  if [ "${N:-0}" -gt 0 ]; then
+    look "$f shows numbered checks between the markers __SSHB_<number>__ from $N addresses: the program that signed in to our decoy over SSH from 26 December to 1 January."
+    more "This log belongs to a honeypot, so the commands did not run on this machine itself. Block those addresses and check that none of them signed in anywhere else."
+  fi
+  N="$(grep -a -E "$X369" "$f" 2>/dev/null | grep -o -E '"src_ip": ?"[^"]*"' | sort -u | wc -l | tr -d ' ')"
   [ "${N:-0}" -gt 0 ] || continue
-  look "$f shows numbered checks between the markers __SSHB_<number>__ from $N addresses: the program that signed in to our decoy over SSH from 26 to 28 December."
+  look "$f shows files named /tmp/.x369_persist_<10 characters> from $N addresses: that program's test whether a file stays from one sign-in to the next."
   more "This log belongs to a honeypot, so the commands did not run on this machine itself. Block those addresses and check that none of them signed in anywhere else."
 done
 histcheck L "echo ___DONE_[0-9]+___" "Commands ending in echo ___DONE_<number>___ were run here. The AI agent that named itself ARTEX marked the end of each command's output this way after logging in to our decoy; other tools print such markers too, so this is a possible AI agent, not proof."

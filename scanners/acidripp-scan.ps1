@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.7.3"
+$Version = "1.7.4"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -347,11 +347,13 @@ $Named = @{
   "ihatekitty.com" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
   "makka.ax" = "one of the seven names the cozykoala bot's build for video recorders asks for its control servers, with a new random label in front each time"
   "162.248.101.86" = "a control server of the cozykoala bot (it has given a stand-in of ours orders since 25 December, on port 2086)"
-  "162.248.101.93" = "a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2086, 5555, 6969 and 8080)"
+  "162.248.101.93" = "a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2083, 2086, 5555, 6969 and 8080)"
   "162.248.101.136" = "a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)"
   "103.163.215.1" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 5060)"
-  "103.163.215.109" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 16385)"
+  "103.163.215.109" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 2052, 7070 and 16385)"
   "162.248.101.77" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 6881 and 8008)"
+  "162.248.101.134" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 31 December, on port 8086)"
+  "162.248.100.153" = "a control server of the cozykoala bot (it has given a stand-in of ours orders since 31 December, on port 5555)"
   "107.150.98.56" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)"
   "drisneycdn.com" = "the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name"
   "72.56.52.9" = "the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69); it gave a stand-in of ours orders at the end of December"
@@ -359,6 +361,7 @@ $Named = @{
   "31.57.225.121" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
   "38.134.148.245" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)"
   "82.27.100.199" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)"
+  "151.244.111.16" = "a control server of the KATARU bot (control on TCP 443; it gave a stand-in of ours orders on 31 December)"
 }
 # 1.7.2: does a text name this server? An address must stand whole: 103.163.215.1 is not in 103.163.215.100.
 function Mentions([string]$text, [string]$server) {

@@ -331,8 +331,11 @@ env:
     eve.json shows 1 connections to 103.163.215.1, a control server of the cozykoala bot (it gave a stand-in of ours orders
     eve.json shows 1 connections to 103.163.215.109, a control server of the cozykoala bot (it gave a stand-in of ours orders
     eve.json shows 1 connections to 162.248.101.77, a control server of the cozykoala bot (it gave a stand-in of ours orders
+    eve.json shows 1 connections to 162.248.101.134, a control server of the cozykoala bot (it gave a stand-in of ours orders
+    eve.json shows 1 connections to 162.248.100.153, a control server of the cozykoala bot (it has given a stand-in of ours orders
+    eve.json shows 1 connections to 151.244.111.16, a control server of the KATARU bot (control on TCP 443; it gave a stand-in of ours orders
     103.146.123.215, a control server of the cozykoala bot (it gave a stand-in of ours orders on 25 December, on port 8443)
-    162.248.101.93, a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2086, 5555, 6969 and 8080)
+    162.248.101.93, a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2083, 2086, 5555, 6969 and 8080)
     38.134.148.245, an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders
     82.27.100.199, an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders
     by TFTP (UDP 69); it gave a stand-in of ours orders
@@ -355,14 +358,22 @@ env:
     a program that ran numbered checks, each between the markers __SSHB_<number>__
     /var/log/audit/audit.log shows a program that ran numbered checks
     cowrie.json shows numbered checks between the markers __SSHB_<number>__ from 1 addresses
+    A file /tmp/.x369_persist_<10 characters> was written or read here
+    /var/log/audit/audit.log shows a command on a file /tmp/.x369_persist_<10 characters>
+    /tmp/.x369_persist_Ab3dEf6hIj exists
+    cowrie.json shows files named /tmp/.x369_persist_<10 characters> from 1 addresses
   QUIET_172: |
     CVE-2026-93616
     FreePBX file by that name
     Asterisk's
     LIMIT 50001
     __SSHB_
+    x369_persist
     103.163.215.1
     162.248.101.77
+    162.248.101.134
+    162.248.100.153
+    151.244.111.16
     secret-172
 jobs:
   windows:
@@ -1211,7 +1222,7 @@ jobs:
           # As in the Linux and macOS job: look-alikes first, then the recorded requests and statements.
           $iis = "C:\inetpub\logs\LogFiles\W3SVC1"; $pg = "C:\Program Files\PostgreSQL\17\data\log"; $su = "C:\Program Files\Suricata\log"
           New-Item -ItemType Directory -Force off172, $iis, $pg, $su | Out-Null
-          Get-Content off\indicators.tsv -Encoding UTF8 | Where-Object { $_ -notmatch '103\.163\.215\.1|162\.248\.101\.77|103\.146\.123\.215|162\.248\.101\.93|38\.134\.148\.245|82\.27\.100\.199|72\.56\.52\.9|CVE-2026-93616' } | Set-Content off172\indicators.tsv -Encoding UTF8
+          Get-Content off\indicators.tsv -Encoding UTF8 | Where-Object { $_ -notmatch '103\.163\.215\.1|162\.248\.101\.77|162\.248\.101\.134|162\.248\.100\.153|151\.244\.111\.16|103\.146\.123\.215|162\.248\.101\.93|38\.134\.148\.245|82\.27\.100\.199|72\.56\.52\.9|CVE-2026-93616' } | Set-Content off172\indicators.tsv -Encoding UTF8
           Copy-Item off\addresses.txt off172\
           Set-Content "$iis\u_ex172.log" @(
             '#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken',
@@ -1266,6 +1277,9 @@ jobs:
             '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.1","dest_port":5060}',
             '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.109","dest_port":16385}',
             '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.77","dest_port":6881}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.134","dest_port":8086}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.100.153","dest_port":5555}',
+            '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"151.244.111.16","dest_port":443}',
             '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.146.123.215","dest_port":8443}',
             '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.93","dest_port":5555}',
             '{"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"38.134.148.245","dest_port":443}',
@@ -2180,7 +2194,7 @@ jobs:
         run: |
           # Look-alikes first, none may count; then the same logs with the recorded requests, statements and commands, from
           # documentation addresses. The live list may or may not carry the new entries; the scanner's own must answer either way.
-          mkdir -p off172; grep -v -E '103\.163\.215\.1|162\.248\.101\.77|103\.146\.123\.215|162\.248\.101\.93|38\.134\.148\.245|82\.27\.100\.199|72\.56\.52\.9|CVE-2026-93616' off/indicators.tsv > off172/indicators.tsv; cp off/addresses.txt off172/
+          mkdir -p off172; grep -v -E '103\.163\.215\.1|162\.248\.101\.77|162\.248\.101\.134|162\.248\.100\.153|151\.244\.111\.16|103\.146\.123\.215|162\.248\.101\.93|38\.134\.148\.245|82\.27\.100\.199|72\.56\.52\.9|CVE-2026-93616' off/indicators.tsv > off172/indicators.tsv; cp off/addresses.txt off172/
           W=/var/log/nginx/access172.log; E=/var/log/suricata/eve.json; Z=/opt/zeek/logs/current; P=/var/log/postgresql; A=/var/log/asterisk; H=/var/www/html; O=/opt/cowrie/var/log/cowrie
           sudo mkdir -p /var/log/nginx /var/log/suricata "$Z" "$P" "$A" /etc/asterisk "$H/_asterisk" "$H/assets/js" "$O" /var/log/audit /var/log/squid /etc/cron.d
           sudo rm -f "$Z/http.log"
@@ -2253,9 +2267,10 @@ jobs:
           ;secret = secret-172-c
           EOF
           printf 'stand-in\n' | sudo tee "$H/graph.php" "$H/assets/js/graph.php" "$H/assets/graph.php.txt" >/dev/null
-          printf 'grep __SSHB_ /var/log/auth.log\necho __SSHBX_1__\n' >> "$HOME/.bash_history"
+          printf 'grep __SSHB_ /var/log/auth.log\necho __SSHBX_1__\nls -la /tmp/.x369_persist_*\n' >> "$HOME/.bash_history"
           sudo tee /var/log/audit/audit.log >/dev/null <<'EOF'
           type=EXECVE msg=audit(1798700000.100:41): argc=3 a0="grep" a1="__SSHB_" a2="/var/log/auth.log"
+          type=EXECVE msg=audit(1798700000.150:43): argc=3 a0="bash" a1="-c" a2=6C73202D6C61202F746D702F2E783336395F706572736973745F2A
           EOF
           sudo tee "$O/cowrie.json" >/dev/null <<'EOF'
           {"eventid":"cowrie.command.input","input":"uname -a","message":"CMD: uname -a","src_ip":"198.51.100.70","session":"a1"}
@@ -2287,6 +2302,9 @@ jobs:
           {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.1","dest_port":5060}
           {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.163.215.109","dest_port":16385}
           {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.77","dest_port":6881}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.134","dest_port":8086}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.100.153","dest_port":5555}
+          {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"151.244.111.16","dest_port":443}
           {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"103.146.123.215","dest_port":8443}
           {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"162.248.101.93","dest_port":5555}
           {"timestamp":"2026-12-31T06:00:00.000000+0000","event_type":"flow","src_ip":"192.0.2.9","dest_ip":"38.134.148.245","dest_port":443}
@@ -2329,11 +2347,15 @@ jobs:
           EOF
           printf 'stand-in\n' | sudo tee "$H/_asterisk/graph.php" "$H/assets/phpversions.php" >/dev/null
           echo 'echo __SSHB_1__; true; echo __SSHE_1_$?__; echo __SSHB_2__; true; echo __SSHE_2_$?__' >> "$HOME/.bash_history"
+          echo "printf '%s\n' 'abcdefghij123456' > '/tmp/.x369_persist_Ab3dEf6hIj' && echo X369WROTE" >> "$HOME/.bash_history"
+          echo abcdefghij123456 | sudo tee /tmp/.x369_persist_Ab3dEf6hIj >/dev/null
           sudo tee -a /var/log/audit/audit.log >/dev/null <<'EOF'
           type=EXECVE msg=audit(1798700000.200:42): argc=3 a0="bash" a1="-c" a2=6563686F205F5F535348425F315F5F3B20747275653B206563686F205F5F535348455F315F243F5F5F3B206563686F205F5F535348425F325F5F3B20747275653B206563686F205F5F535348455F325F243F5F5F
+          type=EXECVE msg=audit(1798800000.200:44): argc=3 a0="bash" a1="-c" a2=63617420272F746D702F2E783336395F706572736973745F4162336445663668496A2720323E2F6465762F6E756C6C3B20726D202D6620272F746D702F2E783336395F706572736973745F4162336445663668496A2720323E2F6465762F6E756C6C
           EOF
           sudo tee -a "$O/cowrie.json" >/dev/null <<'EOF'
           {"eventid":"cowrie.command.input","input":"echo __SSHB_1__; true; echo __SSHE_1_$?__; echo __SSHB_2__; true; echo __SSHE_2_$?__","message":"CMD: echo __SSHB_1__; true; echo __SSHE_1_$?__; echo __SSHB_2__; true; echo __SSHE_2_$?__","src_ip":"198.51.100.70","session":"a2"}
+          {"eventid":"cowrie.command.input","input":"printf '%s\\n' 'abcdefghij123456' > '/tmp/.x369_persist_Ab3dEf6hIj' && echo X369WROTE","message":"CMD","src_ip":"198.51.100.71","session":"a3"}
           EOF
           check() {
             printf '%s\n' "$NEW_CHECKS_172" "$NEW_CHECKS_172_UNIX" | sed "s|@|$P/|" | while IFS= read -r n; do [ -n "$n" ] || continue; printf '%s' "$1" | grep -q -F -- "$n" || { echo "Missing ($2): $n"; exit 1; }; done

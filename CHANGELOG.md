@@ -1,5 +1,11 @@
 # Changes
 
+## 1.7.4 - 1 January 2027
+- The program that tells real servers from decoys has a further step (one address, 1 January): after its numbered checks it writes `/tmp/.x369_persist_<10 characters>`, signs in a second time, reads the file back and removes it. The shell scanner now finds these commands in shell histories, the audit log and Cowrie logs, and the file itself when it is still there. A search for the first part of the name does not count. Paper: https://cybersecurity.acidripp.com/en/research/malware-analysis/ssh-honeypot-detector/
+- Botnet servers, in both scanners:
+  - cozykoala: 162.248.101.134 (port 8086) and 162.248.100.153 (port 5555) gave a stand-in of ours orders on 31 December, the second one on 1 January too. 103.163.215.109 also gave orders on ports 2052 and 7070, and 162.248.101.93 on port 2083;
+  - KATARU: 151.244.111.16 (port 443) gave a stand-in of ours 509 orders on 31 December.
+
 ## 1.7.3 - 31 December 2026
 - Correction: the SSH client fingerprint (HASSH) `f02b0c4629050efa53687c1acd216b58` does not name one tool. Public honeypot statistics show it in millions of events a month. Both scanners now say so and advise against blocking on it alone. The numbered markers `__SSHB_<number>__` remain the sign of the program that tells real servers from decoys. Paper: https://cybersecurity.acidripp.com/en/research/malware-analysis/ssh-honeypot-detector/
 
