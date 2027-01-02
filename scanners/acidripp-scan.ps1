@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
-$Version = "1.7.4"
+$Version = "1.7.5"
 $Base = "https://cybersecurity.acidripp.com"
 $Page = "https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 $Report = New-Object System.Collections.Generic.List[string]
@@ -349,19 +349,35 @@ $Named = @{
   "162.248.101.86" = "a control server of the cozykoala bot (it has given a stand-in of ours orders since 25 December, on port 2086)"
   "162.248.101.93" = "a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2083, 2086, 5555, 6969 and 8080)"
   "162.248.101.136" = "a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)"
-  "103.163.215.1" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 5060)"
+  "103.163.215.1" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 December and 1 January, on ports 5060 and 9090)"
   "103.163.215.109" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 2052, 7070 and 16385)"
   "162.248.101.77" = "a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 6881 and 8008)"
   "162.248.101.134" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 31 December, on port 8086)"
-  "162.248.100.153" = "a control server of the cozykoala bot (it has given a stand-in of ours orders since 31 December, on port 5555)"
+  "162.248.100.153" = "a control server of the cozykoala bot (it has given a stand-in of ours orders since 31 December, on ports 5555 and 8443)"
+  "162.248.101.188" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 1 January, on port 2086)"
+  "162.248.101.211" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 2 January, on port 6969)"
+  "162.248.100.97" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 2 January, on port 16385)"
   "107.150.98.56" = "a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)"
   "drisneycdn.com" = "the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name"
-  "72.56.52.9" = "the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69); it gave a stand-in of ours orders at the end of December"
+  "72.56.52.9" = "the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69); it gave a stand-in of ours orders at the end of December; it also hands files out over NFS (72.56.52.9:/nfs)"
   "31.57.225.121" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)"
   "38.134.148.245" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)"
   "82.27.100.199" = "an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)"
   "151.244.111.16" = "a control server of the KATARU bot (control on TCP 443; it gave a stand-in of ours orders on 31 December)"
+  "202.155.10.159" = "a control server of the KATARU bot (control on TCP 443; it gave a stand-in of ours an order on 1 January)"
+  "175.119.7.220" = "the server an attack on PostgreSQL databases of 1 January downloads its next script from (TCP port 81)"
 }
+# 1.7.5: addresses that stood in the Outlaw botnet's public control list: its IRC client reads its server from the newest memo
+# of one Solana wallet, and everybody can read the older memos. We have seen none of these addresses attack and have contacted
+# none, and an old one can belong to somebody else by now, so they are only worth a look.
+$Memo = @(
+  "94.26.106.154", "94.26.106.155", "94.26.106.157", "102.135.110.100", "130.12.181.185",
+  "176.65.137.45", "176.65.138.225", "176.65.139.131", "179.43.139.82", "179.43.139.84",
+  "179.43.139.85", "179.43.139.86", "179.43.180.82", "179.43.180.84", "179.43.180.85",
+  "179.43.180.86", "209.99.184.59", "209.99.186.23", "209.99.187.3", "209.99.187.89"
+)
+$MemoSay = "an address named in the public control list of the Outlaw botnet (memos of a Solana wallet, 19 November to 2 January)"
+$MemoMore = "Worth a look, not proof: we have not seen this address attack and have not contacted it, and an older one can have a new user by now. The botnet's client runs on Linux, as a Perl program that calls itself rsync, and uses TCP port 443."
 # 1.7.2: does a text name this server? An address must stand whole: 103.163.215.1 is not in 103.163.215.100.
 function Mentions([string]$text, [string]$server) {
   if ($text.IndexOf($server, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
@@ -382,6 +398,7 @@ else {
     foreach ($p in $peerHits) { Warn "This machine has an open connection with $p, a server our captured malware downloads from or takes orders from."; if ($Named.ContainsKey("$p")) { More "It is $($Named["$p"])." } }
     More "Find the program: Get-NetTCPConnection -RemoteAddress <address> | Select OwningProcess, then Get-Process -Id <number>. Disconnect the machine from the network."
   } else { Ok "No open connection with any of the $($needles.Count) malware servers." }
+  foreach ($p in @($peers | Where-Object { $Memo -contains $_ -and $needles -notcontains $_ })) { Look "This machine has an open connection with $p, $MemoSay."; More "$MemoMore Find the program with Get-NetTCPConnection -RemoteAddress $p." }
   $names = @($needles | Where-Object { $_ -match "[A-Za-z]" })
   # Windows shows every name in the hosts file as a recent lookup. Those are judged by their hosts line below, not here.
   $hosts = Join-Path $env:windir "System32\drivers\etc\hosts"
@@ -1203,7 +1220,7 @@ $ktName = '(^|[^a-z0-9-])drisneycdn(\.|\(3\))com([^a-z0-9-]|$)'
 $camRx = 'mount +-[^"]{0,80}185\.81\.115\.158:|umount +-f +b *;.{0,40}mount +-'
 $rotHassh = "f02b0c4629050efa53687c1acd216b58"
 $namedIps = @($Named.Keys | Where-Object { $_ -notmatch "[a-z]" } | Sort-Object)
-$first = "yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|umount +-f +b|UpgradeSvcRemote|$rotHassh|" + (($namedIps | ForEach-Object { [Regex]::Escape($_) }) -join "|")
+$first = "yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|/arm[57]|72\.56\.52\.9:/|umount +-f +b|UpgradeSvcRemote|$rotHassh|" + ((@($namedIps) + $Memo | ForEach-Object { [Regex]::Escape($_) }) -join "|")
 foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\Suricata\eve.json", "C:\Suricata\log\eve.json", (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log"), (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log.old"), (Join-Path $env:windir "System32\dns\dns.log"), $dnsLog | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique)) {
   $DbRead++
   $lines = @(Select-String -LiteralPath $log -Pattern $first | ForEach-Object { $_.Line })
@@ -1225,17 +1242,28 @@ foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\S
     Warn "$log has $($kt.Count) lines in which a device asks for drisneycdn.com, the name the KATARU bot finds its control server by."
     More "Blocking the name in your DNS server is not enough: the bot then asks public DNS servers, also over encrypted DNS, and at last calls 72.56.52.9. Block the addresses too. Paper: $Kataru"
   }
-  foreach ($ip in $namedIps) {
+  foreach ($ip in @($namedIps) + $Memo) {
     $e = [Regex]::Escape($ip)
     $n = @($lines | Where-Object {
       if ($_ -match '"event_type": ?"') { $_ -match '"event_type": ?"(flow|http|tls|ssh|ftp|tftp|nfs)"' -and $_ -match "`"dest_ip`": ?`"$e`"" }
       else { $_ -match "^\S+ \S+ (ALLOW|DROP) \S+ \S+ $e " -and $_ -notmatch "RECEIVE" } }).Count
-    if ($n -gt 0) { Warn "$log shows $n connections to $ip, $($Named[$ip])."; More "Find the device by the source address on the same lines and disconnect it from the network." }
+    if ($n -gt 0 -and -not $Named.ContainsKey($ip)) { Look "$log shows $n connections to $ip, $MemoSay."; More "$MemoMore Find the device by the source address on the same lines." }
+    elseif ($n -gt 0) { Warn "$log shows $n connections to $ip, $($Named[$ip])."; More "Find the device by the source address on the same lines and disconnect it from the network." }
   }
   $n = @($lines | Where-Object { $_ -match '"(url|uri)": ?"/dlr\.(arm[4-7]?|mips|mpsl)"' }).Count
   if ($n -gt 0) {
     Look "$log shows $n web requests for /dlr.<processor> (dlr.arm7, dlr.mips and so on): the download helpers of cozykoala and other Mirai-type bots."
     More "If the asking address is a device of yours, it is probably infected; if the server that answered is yours, somebody stored the bot there. Paper: $Cozy"
+  }
+  $n = @($lines | Where-Object { $_ -cmatch '/arm[57]\?t=[a-zA-Z0-9]+|"dest_port": ?7768.*"(url|uri)": ?"\\?/arm[57]"' }).Count
+  if ($n -gt 0) {
+    Look "$log shows $n web requests for /arm5 or /arm7 on port 7768 or with ?t= behind them (/arm7?t=telnet): how a device taken over by the KATARU bot fetches it. The word after t= says how the bot got in."
+    More "If the asking address is a device of yours, disconnect it, restart it and change its password. Paper: $Kataru"
+  }
+  $n = @($lines | Where-Object { $_ -cmatch 'mount [^"]{0,80}72\.56\.52\.9:/' }).Count
+  if ($n -gt 0) {
+    Look "$log shows $n messages that tell a device to mount a network folder from 72.56.52.9, the KATARU bot's server."
+    More "This shows the request, not whether a device obeyed. Look for a device that connects to 72.56.52.9. Paper: $Kataru"
   }
   $cpm = @($lines | Where-Object { $_ -match "UpgradeSvcRemote" -and $_ -match '"event_type": ?"http"' } | ForEach-Object {
     $j = $_.Replace("\/", "/")
@@ -1258,7 +1286,7 @@ foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\S
     $v = @($hs | ForEach-Object { $i = $_.IndexOf('"client":'); if ($i -ge 0) { $c = $_.Substring($i); $j = $c.IndexOf('"server":'); if ($j -gt 0) { $c = $c.Substring(0, $j) }; if ($c -match "OpenSSH_[0-9]+\.[0-9]+(p[0-9]+)?") { $matches[0] } } } | Sort-Object -Unique).Count
     Look "$log has $($hs.Count) SSH connections with the client fingerprint (HASSH) ${rotHassh}. Two visitors of our decoy had it in December: a password guesser, and a program that signs in and runs 29 numbered checks to tell a real server from a decoy. Many other programs have it too."
     if ($v -ge 2) { More "Here the same fingerprint claims to be $v different versions of OpenSSH, as those two do. A real OpenSSH does not." }
-    More "The fingerprint names an SSH library and its settings, not one tool: do not block on it alone. Check whether those addresses signed in and use keys instead of passwords. Paper: $Base/en/research/malware-analysis/ssh-honeypot-detector/"
+    More "The second one belongs to the Outlaw botnet (mdrfckr). The fingerprint names an SSH library and its settings, not one tool: do not block on it alone. Check whether those addresses signed in and use keys instead of passwords. Paper: $Base/en/research/malware-analysis/ssh-honeypot-detector/"
   }
 }
 # PowerShell's command history: commands ending in echo ___DONE_<number>___, the end-of-output marker of the AI agent

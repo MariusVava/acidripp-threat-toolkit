@@ -1,5 +1,19 @@
 # Changes
 
+## 1.7.5 - 2 January 2027
+- The Outlaw botnet, also called mdrfckr after the comment of its SSH key. The program behind the numbered checks (`__SSHB_<number>__`) belongs to it: on 1 January the same session went on to install the botnet's key, a hidden account and its IRC client on our decoy. The explanations in both scanners now say so. The shell scanner finds:
+  - the key, by its comment, in every account's `authorized_keys`, and the hook that puts it back at each sign-in (marked `X369-SSHRC3`), in `/etc/ssh/sshrc` and every `.ssh/rc`. Another hook that names `authorized_keys` is worth a look;
+  - an account named `root.` (root and a dot), its sudo rule `/etc/sudoers.d/rootdot`, and, worth a look, other names that end with a dot and other accounts with the user number 0;
+  - the service `systemd-rsync` under any name, by the lines `C2B00` and on that carry the client, in systemd and in `/etc/init.d`, and the marks it leaves in `/run` and `/var/log`. The name alone is worth a look;
+  - a Perl program that calls itself rsync;
+  - in temporary, timer, service and home folders: the Solana wallet, the user agent and the IRC channel of the client;
+  - five of its files by their SHA-256. An empty `/etc/hosts.deny` is mentioned only beside another of these signs.
+- Both scanners know 20 addresses named in the botnet's public control list, the memos of a Solana wallet. They are worth a look in open connections and in the logs of network sensors: we have not seen them attack, and an older one can have a new user by now.
+- KATARU, in both scanners: the control server 202.155.10.159 (port 443), which gave a stand-in of ours an order on 1 January; its files handed out over NFS from 72.56.52.9:/nfs and by web requests for `/arm5` and `/arm7?t=<word>` on port 7768. The shell scanner also finds the folder when it is mounted, the commands in shell histories, the build of 2 January and its two small download programs by SHA-256, and its start script `.sysd.boot`.
+- cozykoala, in both scanners: the control servers 162.248.101.188 (port 2086), 162.248.101.211 (port 6969) and 162.248.100.97 (port 16385), and new ports of two known ones: 103.163.215.1 (9090) and 162.248.100.153 (8443). All gave a stand-in of ours orders on 1 or 2 January.
+- PostgreSQL logs that hold statements (shell scanner): a command run through `COPY ... FROM PROGRAM` that downloads from 175.119.7.220 on port 81, plain or in base64, and any such statement that hands base64 to a shell. An attack of 1 January did this after guessing a password; its script first stops the programs of the Kinsing miner. Both scanners know the address. No command reaches the report.
+- Tests: look-alikes first (neighbouring addresses, another person's key with a similar comment, an ordinary sign-in hook, rsync services, the real rsync's name on another program, imports with FROM PROGRAM, notes that mention the words), then harmless stand-ins.
+
 ## 1.7.4 - 1 January 2027
 - The program that tells real servers from decoys has a further step (one address, 1 January): after its numbered checks it writes `/tmp/.x369_persist_<10 characters>`, signs in a second time, reads the file back and removes it. The shell scanner now finds these commands in shell histories, the audit log and Cowrie logs, and the file itself when it is still there. A search for the first part of the name does not count. Paper: https://cybersecurity.acidripp.com/en/research/malware-analysis/ssh-honeypot-detector/
 - Botnet servers, in both scanners:

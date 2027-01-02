@@ -29,7 +29,7 @@
 # A match is a reason to look, not proof of a break-in. A clean result covers only what we have seen.
 # Licence: MIT for this script, CC BY 4.0 for the lists. No warranty.
 
-VERSION="1.7.4"
+VERSION="1.7.5"
 BASE="${ACIDRIPP_TOOLKIT_BASE:-https://cybersecurity.acidripp.com}"
 PAGE="https://cybersecurity.acidripp.com/en/tools/threat-analysis-toolkit/"
 UA="acidripp-scan/$VERSION"
@@ -372,11 +372,26 @@ cat > "$WORK/recbuild" <<'EOF'
 1f61637b3c26d17717bb30997a8cba034185aac4b6749fbb3c68ef3d08e2374c	the KATARU bot (akataru generation), ARM v7
 0d7279b2f8dbcba36d6ecb386706db814ee947b9c31350f0c237049f313095f0	the KATARU bot (akataru generation), ARM v5
 21458515465fa1203bc6f5ae70ca1c4d5072ff509ba6bcf4426e71886f59b037	the script d.sh that starts the cozykoala and KATARU bots on a video recorder
+b384e3f4720acde6bb13802f6356ff4dbdb7db8c955292d6855664c12cd46d8e	the KATARU bot (akataru generation), build of 2 January, ARM v7
+935f518427331f6b58889de3fd0e3905371e5908917eaf1c153911c46000d3aa	the KATARU bot (akataru generation), build of 2 January, ARM v5
+cad127d5747e20a89d99525fc8a61c5339a713cc64863638c02682d955392183	the KATARU bot's small download program x7, from its network folder
+fa812f984360f268481fda9e54d37fe05d4a632df579a03622d48ac858637590	the KATARU bot's small download program x5, from its network folder
+b861faa6a86b6d2edd1d1cb9c0b431d3df7728a115ad523098a68d9a81798419	the start script .sysd.boot of the KATARU bot's build of 2 January
 EOF
 recbuild() { awk -F '\t' -v h="$1" '$1 == h {print $2; exit}' "$WORK/recbuild"; }
+# 1.7.5: what the Outlaw botnet (also called mdrfckr, after the comment of its SSH key) left on our decoy on 1 January.
+SSHBPAPER="$BASE/en/research/malware-analysis/ssh-honeypot-detector/"
+cat > "$WORK/outlaw" <<'EOF'
+f0648b96f6116a8a5c958ea598c543a454f79cfb4597020b45dbad37b14a1332	the installer of the Outlaw botnet's IRC client (it writes the service systemd-rsync)
+5d9c770945f6d1875397d41fcb16b31b45835ae1f203fe97e9b93166b8a1201e	the Outlaw botnet's IRC client, a Perl program that calls itself rsync
+b52d48221dafeef97089e6a5fd4bd00f0c4d911b4b85704116e5a292ebf7d854	the Outlaw botnet's sign-in hook, which puts its SSH key back at every sign-in
+3a418850e3a306b90961c2c731c3f756fb024ee07d8b381174eb1808e237999d	the Outlaw botnet's sudo rule, which gives its hidden account root. every right
+a8460f446be540410004b1a8db4083773fa46f7fe76fa84219c93daa1669f8f2	the Outlaw botnet's SSH key file (the key with the comment mdrfckr)
+EOF
+outlaw() { awk -F '\t' -v h="$1" '$1 == h {print $2; exit}' "$WORK/outlaw"; }
 if [ -z "$HASHER" ]; then skip "Neither sha256sum, shasum nor openssl is installed, so files could not be compared."
 else
-  { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty" "$WORK/p2parm" "$WORK/cozybuild" "$WORK/recbuild"; } > "$WORK/hashlist"
+  { awk -F '\t' '{print $2}' "$WORK/hashes"; awk -F '\t' '{print $1}' "$WORK/thirdparty" "$WORK/p2parm" "$WORK/cozybuild" "$WORK/recbuild" "$WORK/outlaw"; } > "$WORK/hashlist"
   : > "$WORK/files"
   for d in /tmp /var/tmp /dev/shm /mnt /run/user /data/local/tmp; do
     # "$d/": on macOS /tmp is a link to /private/tmp, and find does not enter a link named on its command line
@@ -387,13 +402,17 @@ else
     for f in "$d/.sp" "$d"/.s[0-9]*; do [ -f "$f" ] && echo "$f" >> "$WORK/files"; done
   done
   for f in /var/fff /var/fff2 /var/fff42 /var/fff44 /var/b/d.sh; do [ -f "$f" ] && echo "$f" >> "$WORK/files"; done   # where d.sh puts its bots
+  for d in /etc /usr/sbin /usr/bin /var /data /mnt/mtd; do for n in .sysd .sysd.boot .sysd.run; do [ -f "$d/$n" ] && echo "$d/$n" >> "$WORK/files"; done; done   # 1.7.5: and where KATARU's build of 2 January copies itself
   sort -u "$WORK/files" > "$WORK/files.u"
   : > "$WORK/hashed"
   while IFS= read -r f; do $HASHER "$f" 2>/dev/null | sed 's/ \*/  /' >> "$WORK/hashed"; done < "$WORK/files.u"
   if grep -F -f "$WORK/hashlist" "$WORK/hashed" > "$WORK/hashhits" 2>/dev/null && [ -s "$WORK/hashhits" ]; then
     while read -r h f; do
-      arm="$(p2parm "$h")"; cozy="$(cozybuild "$h")"; rec="$(recbuild "$h")"
-      if [ -n "$rec" ]; then
+      arm="$(p2parm "$h")"; cozy="$(cozybuild "$h")"; rec="$(recbuild "$h")"; olw="$(outlaw "$h")"
+      if [ -n "$olw" ]; then
+        warn "$f is $olw (SHA-256 $h)."
+        more "The botnet signs in over SSH with a guessed password. Section 8 looks for the rest of what it leaves. Paper: $SSHBPAPER"
+      elif [ -n "$rec" ]; then
         warn "$f is $rec (SHA-256 $h)."
         more "It comes from attacks on video recorders on TCP port 34567. Neither bot survives a restart: close that port to the internet first, then restart the device and delete the file. Papers: $COZY and $KATARU"
       elif [ -n "$cozy" ]; then
@@ -413,7 +432,7 @@ else
     ok "$(count "$WORK/hashed") files compared with $(count "$WORK/hashes") captured malware files and $(count "$WORK/thirdparty") reported by another researcher: no match."
     more "P2PInfect writes its port and a new password into each watchdog it drops (our reading for the ARM build), so no hash list can rule that program out."
   fi
-  more "Checked: /tmp, /var/tmp, /dev/shm, /mnt and similar folders, three levels deep, files under 20 MB that this account can read, the spider bot's hidden file names, and the four files the script d.sh puts in /var."
+  more "Checked: /tmp, /var/tmp, /dev/shm, /mnt and similar folders, three levels deep, files under 20 MB that this account can read, the spider bot's hidden file names, the four files the script d.sh puts in /var, and the names .sysd, .sysd.boot and .sysd.run in the folders a bot for video recorders copies itself to."
 fi
 
 # ---- 5. malware servers ------------------------------------------------------------------------------
@@ -449,19 +468,51 @@ makka.ax	one of the seven names the cozykoala bot's build for video recorders as
 162.248.101.86	a control server of the cozykoala bot (it has given a stand-in of ours orders since 25 December, on port 2086)
 162.248.101.93	a control server of the cozykoala bot (it has given a stand-in of ours orders, on ports 2083, 2086, 5555, 6969 and 8080)
 162.248.101.136	a control server of the cozykoala bot (the DNS record of its build for video recorders names it; we have not seen it answer)
-103.163.215.1	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on port 5060)
+103.163.215.1	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 December and 1 January, on ports 5060 and 9090)
 103.163.215.109	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 2052, 7070 and 16385)
 162.248.101.77	a control server of the cozykoala bot (it gave a stand-in of ours orders between 26 and 31 December, on ports 6881 and 8008)
 162.248.101.134	a control server of the cozykoala bot (it gave a stand-in of ours orders on 31 December, on port 8086)
-162.248.100.153	a control server of the cozykoala bot (it has given a stand-in of ours orders since 31 December, on port 5555)
+162.248.100.153	a control server of the cozykoala bot (it has given a stand-in of ours orders since 31 December, on ports 5555 and 8443)
+162.248.101.188	a control server of the cozykoala bot (it gave a stand-in of ours orders on 1 January, on port 2086)
+162.248.101.211	a control server of the cozykoala bot (it gave a stand-in of ours orders on 2 January, on port 6969)
+162.248.100.97	a control server of the cozykoala bot (it gave a stand-in of ours orders on 2 January, on port 16385)
 107.150.98.56	a control server of the cozykoala bot (it gave a stand-in of ours orders on 24 December, on ports 4444 and 6969)
 drisneycdn.com	the name the KATARU bot (akataru generation) asks for its control server; its updates come from port 7768 of the same name
-72.56.52.9	the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69); it gave a stand-in of ours orders at the end of December
+72.56.52.9	the KATARU bot's fixed server: control on TCP 443, files on TCP 7768 and by TFTP (UDP 69); it gave a stand-in of ours orders at the end of December; it also hands files out over NFS (72.56.52.9:/nfs)
 31.57.225.121	an address the KATARU bot's name led to on 24 December (control on TCP 443; we did not contact it)
 38.134.148.245	an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)
 82.27.100.199	an address the KATARU bot's name led to on 24 December (control on TCP 443; it gave a stand-in of ours orders at the end of December)
 151.244.111.16	a control server of the KATARU bot (control on TCP 443; it gave a stand-in of ours orders on 31 December)
+202.155.10.159	a control server of the KATARU bot (control on TCP 443; it gave a stand-in of ours an order on 1 January)
+175.119.7.220	the server an attack on PostgreSQL databases of 1 January downloads its next script from (TCP port 81)
 EOF
+# 1.7.5: addresses that stood in the Outlaw botnet's public control list, one a line: its IRC client reads its server from the
+# newest memo of one Solana wallet, and everybody can read the older memos. We have seen none of these addresses attack and
+# have contacted none, and an old one can belong to somebody else by now, so they are only worth a look.
+cat > "$WORK/memo" <<'EOF'
+94.26.106.154
+94.26.106.155
+94.26.106.157
+102.135.110.100
+130.12.181.185
+176.65.137.45
+176.65.138.225
+176.65.139.131
+179.43.139.82
+179.43.139.84
+179.43.139.85
+179.43.139.86
+179.43.180.82
+179.43.180.84
+179.43.180.85
+179.43.180.86
+209.99.184.59
+209.99.186.23
+209.99.187.3
+209.99.187.89
+EOF
+MEMOSAY="an address named in the public control list of the Outlaw botnet (memos of a Solana wallet, 19 November to 2 January)"
+MEMOMORE="Worth a look, not proof: we have not seen this address attack and have not contacted it, and an older one can have a new user by now. The botnet's client is a Perl program that calls itself rsync and uses TCP port 443."
 namednote() { awk -F '\t' -v k="$1" '$1 == k {print $2; exit}' "$WORK/named"; }   # server -> what it is, or nothing
 { awk -F '\t' '{ v = $3; if ($2 == "ip:port") sub(/:[0-9]+$/, "", v); if ($2 == "url") { sub(/^[a-z]+:\/\//, "", v); sub(/[\/:].*$/, "", v) } print v }' "$WORK/control"
   awk -F '\t' '{print $1}' "$WORK/named"; } | sort -u > "$WORK/needles"
@@ -477,6 +528,10 @@ if [ ! -s "$WORK/needles" ]; then info "The list has no malware servers at the m
       more "Find the program that holds the connection (ss -tnp or lsof -i) and disconnect the machine from the network."
     done < "$WORK/peerhits"
   else ok "No open connection with any of the $(count "$WORK/needles") malware servers."; fi
+  grep -F -x -f "$WORK/memo" "$WORK/peers" 2>/dev/null | grep -v -F -x -f "$WORK/needles" | while read -r p; do
+    look "This machine has an open connection with $p, $MEMOSAY."
+    more "$MEMOMORE Find the program with ss -tnp or lsof -i."
+  done
   FOUND=0
   for f in /etc/crontab /etc/cron.d /etc/cron.hourly /etc/cron.daily /var/spool/cron /etc/rc.local /etc/systemd/system /etc/init.d \
            /Library/LaunchDaemons /Library/LaunchAgents "$HOME/Library/LaunchAgents" "$HOME/.bashrc" "$HOME/.profile" "$HOME/.zshrc" "$HOME/.bash_profile"; do
@@ -713,6 +768,24 @@ elif grep -q -E ' on (/private)?/var/b (type nfs|\(nfs)' "$WORK/mounts"; then
   CAMMOUNT=1; warn "/var/b is a folder mounted over the network (NFS). The camera attack of 23 December mounts its share there, under exactly this name, and runs a script from it."
 fi
 [ $CAMMOUNT = 0 ] || more "If you did not set this up, disconnect the device, close port 34567 to the internet and install the maker's current firmware."
+# 1.7.5: KATARU's build of 2 January copies itself to .sysd and has a start script .sysd.boot, meant for the start-up files.
+for d in /etc /usr/sbin /usr/bin /var /data /mnt/mtd /var/tmp; do
+  if [ -f "$d/.sysd.boot" ]; then
+    warn "$d/.sysd.boot exists: the KATARU bot's build of 2 January writes its start script under this name."
+    more "Delete it with .sysd beside it and /var/.sysd.run, then restart the device and change its passwords. Paper: $KATARU"
+  fi
+done
+for f in /etc/rc.local /etc/inittab /etc/crontab /etc/cron.d/* /var/spool/cron/* /var/spool/cron/crontabs/* /etc/config/run_customized_sdk.sh /var/config/run_customized_sdk.sh; do
+  [ -f "$f" ] && [ -r "$f" ] || continue
+  grep -v '^[[:space:]]*#' "$f" 2>/dev/null | grep -q -E '/\.sysd\.boot([^A-Za-z0-9._-]|$)' || continue
+  warn "$f starts .sysd.boot, the start script of the KATARU bot."
+  more "Remove the line, then the script, and restart the device. Paper: $KATARU"
+done
+# KATARU's server also offers its files as a network folder.
+if grep -q -E '^72\.56\.52\.9:' "$WORK/mounts"; then
+  warn "A folder is mounted from 72.56.52.9: $(grep -E '^72\.56\.52\.9:' "$WORK/mounts" | head -n 1 | cut -c1-120). The KATARU bot's server hands its files out this way (72.56.52.9:/nfs)."
+  more "If you did not set this up, disconnect the device, restart it and close its services to the internet. Paper: $KATARU"
+fi
 if [ -f /var/b/d.sh ]; then
   if [ $CAMMOUNT = 1 ]; then more "The script it runs, /var/b/d.sh, is there."; else look "/var/b/d.sh exists. The camera attack of 23 December runs a script with this name from the folder it mounts there."; more "Read it; if you did not write it, disconnect the device."; fi
 fi
@@ -917,16 +990,31 @@ fi
 # (written in two parts, so that this script and its report never hold a whole wallet and never match themselves)
 P2PWALLET="4BDcc1fBZ26HAzPpYHKczqe95AKoURDM6Emnw""bPfWBqJHgLEXaZSpQYM8pym2Jt8JJRNT5vjKHAU1B1mmCCJT9vJHaG2QRL"
 P2PWALLET2="47942TgZFRHLDtx4YPDrGcQsNHqW2Wju9""gv3zh9ZeLRJKTE7ngjWqvs6ALhXyi1BsgXTwf6PvTskLXsjxJi22gZcVopD1Lp"
+# 1.7.5: three texts from the Outlaw botnet's IRC client: its Solana wallet, its user agent and its IRC channel (in two parts
+# as well). Another program can use the last two words, so the channel counts only beside IRC commands.
+OLWALLET="AJUGXSHTQrYh88tLFarRn1""nyG9QQm8Dk7DE3RnuXmHVL"
+OLAGENT="SolanaMemo""Reader/"
+OLCHAN="#root""007"
 : > "$WORK/walletfiles"
 for d in /tmp /var/tmp /dev/shm /etc/cron.d /etc/crontab /var/spool/cron /etc/systemd/system /etc/rc.local /root /home "$HOME"; do
-  if [ -f "$d" ]; then grep -q -F -e "$P2PWALLET" -e "$P2PWALLET2" "$d" 2>/dev/null && echo "$d" >> "$WORK/walletfiles"; continue; fi
+  if [ -f "$d" ]; then grep -q -F -e "$P2PWALLET" -e "$P2PWALLET2" -e "$OLWALLET" -e "$OLAGENT" -e "$OLCHAN" "$d" 2>/dev/null && echo "$d" >> "$WORK/walletfiles"; continue; fi
   [ -d "$d" ] || continue
   find "$d/" -xdev -maxdepth 3 -type f -size -2000k 2>/dev/null | head -n 4000 | while IFS= read -r f; do
     case "$f" in "$WORK"/*|*.html|*.htm|*.md|*.pdf|*.eml|*.csv|*.tsv|*acidripp-scan-report-*) continue ;; esac   # our work files; saved pages and reports that quote it
-    grep -q -F -e "$P2PWALLET" -e "$P2PWALLET2" "$f" 2>/dev/null && echo "$f"
+    grep -q -F -e "$P2PWALLET" -e "$P2PWALLET2" -e "$OLWALLET" -e "$OLAGENT" -e "$OLCHAN" "$f" 2>/dev/null && echo "$f"
   done >> "$WORK/walletfiles"
 done
 sort -u "$WORK/walletfiles" | while IFS= read -r f; do
+  if grep -q -F -e "$OLWALLET" "$f" 2>/dev/null; then
+    warn "$f names the Solana wallet (AJUGXSHT...mHVL) whose memos tell the Outlaw botnet's IRC client where its control server is."
+    more "Unless it is a note or a block list of yours, treat the machine as broken into. Paper: $SSHBPAPER"
+  elif grep -q -F -e "$OLCHAN" "$f" 2>/dev/null && grep -q -E 'PRIVMSG|SolanaMemo''Reader' "$f" 2>/dev/null; then
+    warn "$f holds an IRC client that joins the Outlaw botnet's channel."
+    more "Do not run it. Treat the machine as broken into. Paper: $SSHBPAPER"
+  elif grep -q -F -e "$OLAGENT" "$f" 2>/dev/null; then
+    look "$f names the user agent SolanaMemoR..., with which the Outlaw botnet's IRC client reads its control list. Another program can use the name; read the file."
+  fi
+  grep -q -F -e "$P2PWALLET" -e "$P2PWALLET2" "$f" 2>/dev/null || continue
   if grep -q -F -e "$P2PWALLET" "$f" 2>/dev/null; then
     warn "$f names the Monero wallet of P2PInfect's miner (4BDcc1fB...QRL). Cado Security published it in 2024 for P2PInfect's Linux miner, and it stands in the visible configuration of the Windows miner our decoy captured on 17 December. The miner loads a hidden configuration instead (pool auto.c3pool.org:19999 and another wallet), so this wallet marks the same operator, not where that miner mines."
   fi
@@ -1050,6 +1138,10 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
     # 1.7.0: the script d.sh starts the KATARU bot from here. The bot wipes its own arguments and takes the name of a common service.
     case "$path" in /var/fff42|/var/fff44)
       echo "W	Process $pid ($comm) runs $path, where the script d.sh puts the KATARU bot on a video recorder. The bot calls itself docker, nginx, cron or another common service.	$exe" >> "$WORK/procfind"; continue ;; esac
+    # 1.7.5: the Outlaw botnet's IRC client is Perl and gives itself the name rsync. A Perl script that is called rsync starts
+    # its command line with perl, so it does not count.
+    case "${path##*/}" in perl|perl[0-9]*) case "$cmd" in rsync|"rsync "*)
+      echo "W	Process $pid calls itself rsync, but it is a Perl program. The Outlaw botnet's IRC client hides this way; it runs commands for whoever controls it. Paper: $SSHBPAPER	$exe" >> "$WORK/procfind"; continue ;; esac ;; esac
     # 1.6.1: cozykoala starts as "./<file> telnet": exactly one word, which tells its operator how it got in. "man telnet" or
     # "busybox telnet" look the same, so the word counts only with a second sign: the program's folder (next check), its file
     # name, a deleted file outside the system's folders, or the name of a network tool that is not the program's own.
@@ -1085,7 +1177,7 @@ if [ "$OS" != "Darwin" ] && [ -r /proc/self/comm ]; then
         [ "$exe" = "/tmp/bash (deleted)" ] && why=" It runs from /tmp/bash and that file is already deleted: exactly how P2PInfect runs its watchdog, on x86-64 and on ARM."
         # 1.6.0: a program whose file is gone can still be read through /proc/<pid>/exe (other users' need root).
         if [ -n "$HASHER" ]; then
-          h="$($HASHER "$p/exe" 2>/dev/null | awk '{print $1}')"; arm=""; [ -n "$h" ] && arm="$(p2parm "$h")$(cozybuild "$h")$(recbuild "$h")"
+          h="$($HASHER "$p/exe" 2>/dev/null | awk '{print $1}')"; arm=""; [ -n "$h" ] && arm="$(p2parm "$h")$(cozybuild "$h")$(recbuild "$h")$(outlaw "$h")"
           if [ -n "$arm" ]; then why="$why The running program is $arm (SHA-256 $h)."
           elif [ -n "$h" ] && awk -F '\t' -v h="$h" '$2 == h {f = 1} END {exit !f}' "$WORK/hashes"; then why="$why The running program is a file our decoys captured from attackers (SHA-256 $h)."; fi
         fi
@@ -1253,6 +1345,72 @@ fi
 if [ -r /etc/shadow ] && grep -q -F '$6$vGkGPKUr$heqvOhUzvbQ66Nb0JGCijh' /etc/shadow; then   # compared with the published value only; nothing is read out
   warn "An account's password was set by the Raspberry Pi worm (its known password hash is in /etc/shadow). The owner is locked out of that account."
   more "Reinstall the device; the worm also added its author's key and starts itself at boot."
+fi
+# 1.7.5: the Outlaw botnet ("mdrfckr"), as it worked on our decoy on 1 January: its key for root and for a hidden account named
+# root and a dot, a hook that puts the key back at every sign-in, and a service that carries its IRC client inside itself.
+OLB="$(( $(count "$WORK/warn") + $(count "$WORK/look") ))"
+{ awk -F: '$6 ~ /^\// {print $6}' /etc/passwd; for d in /root /var/root /home/* /Users/* "$HOME"; do echo "$d"; done; } 2>/dev/null | sort -u > "$WORK/homes"
+while IFS= read -r d; do
+  for f in "$d/.ssh/authorized_keys" "$d/.ssh/authorized_keys2"; do
+    [ -f "$f" ] && [ -r "$f" ] || continue
+    grep -a -q -E '^[^#]*[[:space:]]mdrfckr[[:space:]]*$' "$f" 2>/dev/null || continue
+    warn "$f holds an SSH key with the comment mdrfckr, the key of the Outlaw botnet. Whoever has the matching key can sign in."
+    more "Look for its sign-in hook first (/etc/ssh/sshrc and .ssh/rc): it puts the key back at every sign-in. Paper: $SSHBPAPER"
+  done
+done < "$WORK/homes"
+{ echo /etc/ssh/sshrc; sed 's|$|/.ssh/rc|' "$WORK/homes"; } | while IFS= read -r f; do
+  [ -f "$f" ] && [ -r "$f" ] || continue
+  if grep -a -q -F 'X369-SSHRC' "$f" 2>/dev/null; then
+    warn "$f holds the Outlaw botnet's sign-in hook (marked X369-SSHRC): it runs at every SSH sign-in and puts the botnet's key back."
+    more "Remove the hook before you remove the key. Paper: $SSHBPAPER"
+  elif grep -v '^[[:space:]]*#' "$f" 2>/dev/null | grep -q -F 'authorized_keys'; then
+    look "$f runs at every SSH sign-in and names authorized_keys. The Outlaw botnet puts its key back this way; make sure you wrote this file."
+  fi
+done
+if [ -r /etc/passwd ]; then
+  if awk -F: '$1 == "root." {f = 1} END {exit !f}' /etc/passwd; then
+    warn "There is an account named 'root.' (root and a dot) in /etc/passwd$(awk -F: '$1 == "root." && $3 == "0" {print ", with the rights of root (user number 0)"; exit}' /etc/passwd). The Outlaw botnet adds it as a second way in that is easy to overlook."
+    more "See what it owns and when it signed in (last), then remove it: its line in /etc/passwd, /etc/shadow and /etc/group, and its rule in /etc/sudoers.d. Paper: $SSHBPAPER"
+  fi
+  NAMES="$(awk -F: '!/^#/ && NF > 5 && $1 ~ /\.$/ && $1 != "root." {printf " %s", $1}' /etc/passwd)"
+  [ -z "$NAMES" ] || { look "Account names that end with a dot:$NAMES (the ordinary tools refuse such names; the Outlaw botnet hides its own account beside root with one)."; more "If you did not add them, find out who did."; }
+  NAMES="$(awk -F: '!/^#/ && NF > 5 && $3 == "0" && $1 != "root" && $1 != "root." {printf " %s", $1}' /etc/passwd)"
+  [ -z "$NAMES" ] || { look "Besides root, these accounts have the user number 0 and so every right on this machine:$NAMES."; more "Attackers add such accounts, the Outlaw botnet among them where sudo is missing. If you did not set this up, remove them."; }
+fi
+if [ -d /etc/sudoers.d ] && [ ! -x /etc/sudoers.d ]; then skip "The sudo rules in /etc/sudoers.d cannot be read without administrator rights."; fi
+for f in /etc/sudoers.d/rootdot /etc/sudoers.d/.rootdot.tmp; do
+  [ -e "$f" ] || continue
+  warn "$f exists: the Outlaw botnet writes its sudo rule under this name, to give its account 'root.' every right without a password."
+  more "Remove the file and the account. Paper: $SSHBPAPER"
+done
+OLSVC="A service named systemd-rsync is not part of systemd or of rsync."
+for d in /etc/systemd/system /run/systemd/system /lib/systemd/system /usr/lib/systemd/system /etc/init.d; do
+  [ "$d" = /usr/lib/systemd/system ] && [ -L /lib ] && continue   # the same folder
+  [ -d "$d" ] || continue
+  grep -l -s -a -E '^[[:space:]]*(Environment="?)?C2B[0-9][0-9]=' "$d"/* 2>/dev/null > "$WORK/olsvc"
+  while IFS= read -r f; do
+    n="${f##*/}"
+    warn "$f is a start-up entry that carries a hidden program in lines named C2B00, C2B01 and on: the Outlaw botnet stores its IRC client this way and starts it at every boot."
+    more "Keep a copy, then stop and disable it (systemctl disable --now $n, or rc-update del $n), delete it and restart. It waits 30 minutes after a start before it connects. Paper: $SSHBPAPER"
+  done < "$WORK/olsvc"
+  for n in systemd-rsync systemd-rsync.service systemd-rsync-service.service; do
+    [ -f "$d/$n" ] || continue
+    grep -q -x -F -e "$d/$n" "$WORK/olsvc" && continue
+    look "$d/$n has the name of the Outlaw botnet's service, without the program it carries. $OLSVC Make sure it is yours."
+  done
+done
+d=/run; [ -d /run ] || d=/var/run
+for f in "$d/systemd-rsync-supervisor.pid" "$d/systemd-rsync.waited" "$d/systemd-rsync.skip-start"; do
+  [ -e "$f" ] || continue
+  warn "$f exists: a mark the Outlaw botnet's service systemd-rsync sets when it starts, so the service ran since the last restart."
+  more "Look for a process that calls itself rsync and is a Perl program. Paper: $SSHBPAPER"
+done
+if [ -e /var/log/systemd-rsync.log ]; then
+  look "/var/log/systemd-rsync.log exists: the Outlaw botnet's service writes this log on systems without systemd. $OLSVC Make sure it is yours."
+fi
+# The botnet also empties /etc/hosts.deny. An empty file is ordinary on its own, so it is only mentioned beside another sign.
+if [ "$(( $(count "$WORK/warn") + $(count "$WORK/look") ))" -gt "$OLB" ] && [ -f /etc/hosts.deny ] && [ "$(wc -c < /etc/hosts.deny 2>/dev/null | tr -d ' ')" -le 1 ] 2>/dev/null; then
+  more "/etc/hosts.deny is empty. The Outlaw botnet empties it, so blocks you had there are gone; on many machines it was always empty."
 fi
 if [ $ROOT = 1 ]; then
   RULES="$( (iptables -S; ip6tables -S; nft list ruleset) 2>/dev/null)"
@@ -1747,6 +1905,18 @@ while IFS= read -r f; do
       more "Worth a look, not proof: a program of yours can send the same. Check which address signed in just before; if you do not know it, treat the table as copied, change the database passwords and close the database to the internet."
     fi
   fi
+  # 1.7.5: a command run through COPY ... FROM PROGRAM (1 January). It came in base64, so the address and the folder of its
+  # download server are looked for plain and in the three forms base64 can give them. No command is copied into the report.
+  if grep -a -i -E 'copy .* from program' "$f" > "$WORK/copyprog" 2>/dev/null; then
+    N="$(grep -c -E '175\.119\.7\.220([^0-9]|$)|:81/js/(curl\.txt|wget\.txt|pg22\.sh)|MTc1LjExOS43LjIyMDo4MS9qcy|E3NS4xMTkuNy4yMjA6ODEvanMv|xNzUuMTE5LjcuMjIwOjgxL2pzL' "$WORK/copyprog" || true)"
+    if [ "${N:-0}" -gt 0 ]; then
+      warn "$f holds $N statements that run a command through COPY ... FROM PROGRAM and download from 175.119.7.220 on port 81 (/js/curl.txt, /js/wget.txt or /js/pg22.sh): an attack on PostgreSQL of 1 January, sent after signing in with a guessed password."
+    else
+      N="$(grep -c -i -E 'from program .*base64 +(-d|-D|--decode) *[|] *(/bin/|/usr/bin/)?(ba|da)?sh' "$WORK/copyprog" || true)"
+      [ "${N:-0}" -gt 0 ] && warn "$f holds $N statements that hand a command hidden in base64 to a shell through COPY ... FROM PROGRAM, as an attack on PostgreSQL of 1 January does."
+    fi
+    [ "${N:-0}" -gt 0 ] && more "If the statement was carried out, its command ran as the database's user: look at that user's processes and timer entries. The script first stops the programs of the Kinsing miner (kinsing, kdevtmpfsi), then fetches its own. Change the database passwords, close the database to the internet, and take superuser rights from accounts that do not need them."
+  fi
 done < "$WORK/dblogs"
 for d in /var/lib/mysql /var/lib/mariadb /usr/local/var/mysql /opt/homebrew/var/mysql; do
   [ -d "$d" ] || continue
@@ -1838,7 +2008,7 @@ while IFS= read -r f; do
         if (match(v, /OpenSSH_[0-9]+\.[0-9]+(p[0-9]+)?/)) print substr(v, RSTART, RLENGTH) }' "$f" 2>/dev/null | sort -u | wc -l | tr -d ' ')"
     look "$f has $N SSH connections with the client fingerprint (HASSH) $ROTHASSH. Two visitors of our decoy had it in December: a password guesser, and a program that signs in and runs 29 numbered checks to tell a real server from a decoy. Many other programs have it too."
     [ "${V:-0}" -lt 2 ] || more "Here the same fingerprint claims to be $V different versions of OpenSSH, as those two do. A real OpenSSH does not."
-    more "The fingerprint names an SSH library and its settings, not one tool: do not block on it alone. Check whether those addresses signed in (above) and use keys instead of passwords for root. Paper: $BASE/en/research/malware-analysis/ssh-honeypot-detector/"
+    more "The second one belongs to the Outlaw botnet (mdrfckr). The fingerprint names an SSH library and its settings, not one tool: do not block on it alone. Check whether those addresses signed in (above) and use keys instead of passwords for root. Paper: $BASE/en/research/malware-analysis/ssh-honeypot-detector/"
   fi
 done < "$WORK/netlogs"
 # 1.7.2: the check for CVE-2026-93616 on Check Point management servers (29 December, TCP 19009), in web server, proxy and
@@ -1910,10 +2080,19 @@ CZNAME='(yummycandybar|rudolphrescueshop|cozykoala)(\.|\(2\))st([^a-z0-9]|$)'
 CZREC='(cottoncandybox(\.|\(2\))ch|woofwoofimapuppy(\.|\(2\))st|catmeowcat(\.|\(2\))st|dogwofwof(\.|\(2\))st|ihatecats(\.|\(2\))ch|ihatekitty(\.|\(3\))com|makka(\.|\(2\))ax)([^a-z0-9-]|$)'
 KTNAME='(^|[^a-z0-9-])drisneycdn(\.|\(3\))com([^a-z0-9-]|$)'
 cat "$WORK/netlogs" "$WORK/syslogs" | sort -u > "$WORK/alllogs"
+flows() {  # address -> connections to it that started here or on the network behind, in the lines kept from the log
+  grep -F -e "$1" "$f" 2>/dev/null | awk -F '\t' -v ip="$1" -v e="$(printf '%s' "$1" | sed 's/\./[.]/g')" '
+    /"event_type": ?"/ { if ($0 ~ /"event_type": ?"(flow|http|tls|ssh|ftp|tftp|nfs)"/ && $0 ~ ("\"dest_ip\": ?\"" e "\"")) n++; next }
+    $0 ~ ("\"id\\.resp_h\": ?\"" e "\"") { n++; next }
+    NF > 5 && $5 == ip { n++; next }
+    $0 ~ ("(^| )DST=" e "( |$)") { n++ }
+    END { print n + 0 }'
+}
 while IFS= read -r log; do
   # one pass over the log, which can be large; everything below reads only the lines it left
+  # (1.7.5: with the addresses of the Outlaw botnet's public control list and KATARU's download paths)
   f="$WORK/netlines"
-  grep -a -i -E 'yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|umount +-f +b|'"$(awk -F '\t' '$1 !~ /[a-z]/ {gsub(/\./, "[.]", $1); printf "%s%s", s, $1; s = "|"}' "$WORK/named")" "$log" > "$f" 2>/dev/null || continue
+  grep -a -i -E 'yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|/arm[57]|umount +-f +b|'"$(awk -F '\t' '$1 !~ /[a-z]/ {gsub(/\./, "[.]", $1); printf "%s%s", s, $1; s = "|"}' "$WORK/named" "$WORK/memo")" "$log" > "$f" 2>/dev/null || continue
   grep -i -E -e "$CZNAME" "$f" 2>/dev/null > "$WORK/czhits"
   if [ -s "$WORK/czhits" ]; then
     N="$(grep -c -i -E -e "[a-z0-9-](\.|\([0-9]+\))$CZNAME" "$WORK/czhits" || true)"
@@ -1942,17 +2121,27 @@ while IFS= read -r log; do
   # A connection that started here or on the network behind: Suricata's flow records, Zeek's connection log, a firewall's DST=.
   while IFS="$TAB" read -r v note; do
     case "$v" in *[a-z]*) continue ;; esac
-    e="$(printf '%s' "$v" | sed 's/\./[.]/g')"
-    N="$(grep -F -e "$v" "$f" 2>/dev/null | awk -F '\t' -v ip="$v" -v e="$e" '
-      /"event_type": ?"/ { if ($0 ~ /"event_type": ?"(flow|http|tls|ssh|ftp|tftp|nfs)"/ && $0 ~ ("\"dest_ip\": ?\"" e "\"")) n++; next }
-      $0 ~ ("\"id\\.resp_h\": ?\"" e "\"") { n++; next }
-      NF > 5 && $5 == ip { n++; next }
-      $0 ~ ("(^| )DST=" e "( |$)") { n++ }
-      END { print n + 0 }')"
+    N="$(flows "$v")"
     [ "${N:-0}" -gt 0 ] 2>/dev/null || continue
     warn "$log shows $N connections to $v, $note."
     more "Find the device by the source address on the same lines and disconnect it from the network."
   done < "$WORK/named"
+  while IFS= read -r v; do
+    N="$(flows "$v")"
+    [ "${N:-0}" -gt 0 ] 2>/dev/null || continue
+    look "$log shows $N connections to $v, $MEMOSAY."
+    more "$MEMOMORE Find the device by the source address on the same lines."
+  done < "$WORK/memo"
+  N="$(grep -c -E "/arm[57]\?t=[a-zA-Z0-9]+|\"dest_port\": ?7768.*\"(url|uri)\": ?\"\\\\?/arm[57]\"|${TAB}7768${TAB}.*${TAB}/arm[57]${TAB}" "$f" 2>/dev/null || true)"
+  if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+    look "$log shows $N web requests for /arm5 or /arm7 on port 7768 or with ?t= behind them (/arm7?t=telnet): how a device taken over by the KATARU bot fetches it. The word after t= says how the bot got in."
+    more "If the asking address is a device of yours, disconnect it, restart it and change its password. Paper: $KATARU"
+  fi
+  N="$(grep -c -E 'mount [^"]{0,80}72\.56\.52\.9:/' "$f" 2>/dev/null || true)"
+  if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+    look "$log shows $N messages that tell a device to mount a network folder from 72.56.52.9, the KATARU bot's server."
+    more "This shows the request, not whether a device obeyed. Look for a device that connects to 72.56.52.9. Paper: $KATARU"
+  fi
   N="$(grep -E '"(url|uri)": ?"/dlr\.(arm[4-7]?|mips|mpsl)"|	/dlr\.(arm[4-7]?|mips|mpsl)	' "$f" 2>/dev/null | wc -l | tr -d ' ')"
   if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
     look "$log shows $N web requests for /dlr.<processor> (dlr.arm7, dlr.mips and so on): the download helpers of cozykoala and other Mirai-type bots."
@@ -1991,14 +2180,16 @@ histcheck W "echo -e [\"']?\\\\x6[Ff]\\\\x6[Bb]" "echo -e \"\\x6F\\x6B\" (it pri
 histcheck W "/bin/busybox UNSTABLE" "/bin/busybox UNSTABLE was run here: the marker a Telnet password checker typed after enable, system, shell, sh and linuxshell on our decoy (16 and 18 December), to see whether it reached a busybox shell. Unless you typed it, someone has a working password for this device: change it and close Telnet."
 histcheck W "\./\.rrfxd telnet|rm -rf \.rrfxd \.d|(wget|curl|tftp|ftpget) .*103\.153\.68\.126" "The cozykoala bot's commands were run here: its download from 103.153.68.126, or its file .rrfxd started with the word telnet. Paper: $COZY"
 histcheck W "mount .*185\.81\.115\.158:/" "A folder was mounted here from 185.81.115.158, the server whose share the camera attack of 23 December mounts to run a script from it."
-histcheck W "tftp .*72\.56\.52\.9|drisneycdn\.com:7768/" "KATARU's download command was run here: a script or program from 72.56.52.9 or drisneycdn.com, the way this bot takes over routers. Paper: $KATARU"
+histcheck W "mount .*72\.56\.52\.9:/" "A folder was mounted here from 72.56.52.9, the server that hands out the KATARU bot (72.56.52.9:/nfs). Paper: $KATARU"
+histcheck W "tftp .*72\.56\.52\.9|(drisneycdn\.com|72\.56\.52\.9):7768/" "KATARU's download command was run here: a script or program from 72.56.52.9 or drisneycdn.com, the way this bot takes over routers. Paper: $KATARU"
 # 1.7.2: the numbered checks (26 December to 1 January). A digit or a variable must follow, so a search for the marker does not count.
 # 1.7.4: on 1 January the same program also wrote a file and read it back over a second sign-in: /tmp/.x369_persist_ and ten
 # letters or digits. The whole name must be there, so a search for its first part does not count.
 # The audit log writes a command that holds blanks in hex: 5F5F535348425F is __SSHB_, 2F746D702F2E783336395F706572736973745F is /tmp/.x369_persist_.
 SSHB='__SSHB_([0-9]|[$%{])'
 X369='/tmp/\.x369_persist_[A-Za-z0-9]{10}'
-SSHBMORE="Unless you ran it, someone has a working login for this machine: change that password, use keys, and check who signed in at that time. Paper: $BASE/en/research/malware-analysis/ssh-honeypot-detector/"
+# 1.7.5: on 1 January the session that sent these checks went on to install the Outlaw botnet's key, account and IRC client.
+SSHBMORE="The program belongs to the Outlaw botnet (also called mdrfckr): on 1 January the same session went on to install that botnet's SSH key, a hidden account and its IRC client, which section 8 looks for. Unless you ran it, someone has a working login for this machine: change that password, use keys, and check who signed in at that time. Paper: $SSHBPAPER"
 histcheck W "$SSHB" "Commands of a program that ran numbered checks, each between the markers __SSHB_<number>__ and __SSHE_<number>_<exit code>__, were run here. It did the same on our decoy from 26 December to 1 January, right after signing in over SSH. $SSHBMORE"
 histcheck W "$X369" "A file /tmp/.x369_persist_<10 characters> was written or read here: the same program's test, after its numbered checks, whether a file stays from one sign-in to the next. $SSHBMORE"
 for f in /var/log/audit/audit.log /var/log/audit/audit.log.1; do
@@ -2023,7 +2214,7 @@ for f in /home/cowrie/cowrie/var/log/cowrie/cowrie.json /opt/cowrie/var/log/cowr
   N="$(grep -a -E "$SSHB" "$f" 2>/dev/null | grep -o -E '"src_ip": ?"[^"]*"' | sort -u | wc -l | tr -d ' ')"
   if [ "${N:-0}" -gt 0 ]; then
     look "$f shows numbered checks between the markers __SSHB_<number>__ from $N addresses: the program that signed in to our decoy over SSH from 26 December to 1 January."
-    more "This log belongs to a honeypot, so the commands did not run on this machine itself. Block those addresses and check that none of them signed in anywhere else."
+    more "The program belongs to the Outlaw botnet (mdrfckr). This log belongs to a honeypot, so the commands did not run on this machine itself. Block those addresses and check that none of them signed in anywhere else."
   fi
   N="$(grep -a -E "$X369" "$f" 2>/dev/null | grep -o -E '"src_ip": ?"[^"]*"' | sort -u | wc -l | tr -d ' ')"
   [ "${N:-0}" -gt 0 ] || continue
