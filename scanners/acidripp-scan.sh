@@ -1634,6 +1634,38 @@ if [ -s "$WORK/auth" ]; then
     more "Unless that was you mistyping, change that account's password, check its authorized_keys and what it ran (last, journalctl), and think about keys only."
   done
 fi
+# 1.7.5: a group that finds and re-checks SSH passwords (December): the same login comes back from several networks within
+# minutes, and no command follows. One account, password sign-ins from three or more public /16 networks within 30 minutes.
+# Times become minutes: a syslog line carries no year, so the first half hour of a year also counts as the end of the last one.
+PWCHECK="$BASE/en/research/malware-analysis/ssh-password-checkers/"
+pubonly() {  # addresses on stdin -> the public ones
+  grep -E '^[0-9]+(\.[0-9]+){3}$|^[0-9a-fA-F]*:[0-9a-fA-F:]+$' \
+  | grep -v -i -E '^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2[0-9]|3[01])\.|^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|^f[cd]|^fe[89ab]|^::1?$'
+}
+if [ -s "$WORK/auth" ] && grep -a -E 'sshd[^ ]*: Accepted password for .+ from [^ ]+ port ' "$WORK/auth" > "$WORK/pwin" 2>/dev/null; then
+  awk '{ for (i = NF; i > 2; i--) if ($i == "port") { a = $(i - 1); sub(/^::ffff:/, "", a); print a; break } }' "$WORK/pwin" | sort -u | pubonly > "$WORK/pwpub"
+  awk 'NR == FNR { pub[$1] = 1; next }
+    BEGIN { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", mn, " "); split("0 31 60 91 121 152 182 213 244 274 305 335", off, " "); for (i = 1; i <= 12; i++) mon[mn[i]] = i }
+    { for (i = NF; i > 2; i--) if ($i == "port") break
+      if (i <= 2) next
+      a = $(i - 1); sub(/^::ffff:/, "", a); if (!(a in pub) || a ~ /:/) next
+      u = $0; sub(/.*: Accepted password for /, "", u); sub(/ from [^ ]+ port .*/, "", u); gsub(/[ \t]/, "_", u)
+      split(a, q, "."); net = q[1] "." q[2]
+      if ($1 in mon) { split($3, h, ":"); t = (off[mon[$1]] + $2) * 1440 + h[1] * 60 + h[2]; print u "\t" t "\t" net; if (t < 1440 + 30) print u "\t" t + 366 * 1440 "\t" net }
+      else if ($1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T/) { y = substr($1, 1, 4) - 2000; m = substr($1, 6, 2) + 0
+        d = y * 365 + int((y + 3) / 4) + off[m] + substr($1, 9, 2); if (y % 4 && m > 2) d--   # days since 2000
+        t = d * 1440 + substr($1, 12, 2) * 60 + substr($1, 15, 2); print u "\t" t "\t" net } }' "$WORK/pwpub" "$WORK/pwin" | sort -t "$TAB" -k1,1 -k2,2n | awk -F '\t' '
+    function done() { if (best >= 3) print substr(u, 1, 1) "***\t" best "\t" nets }
+    $1 != u { done(); u = $1; split("", c); lo = n + 1; k = best = 0; nets = "" }
+    { n++; t[n] = $2; w[n] = $3; if (!c[$3]++) k++
+      while (t[lo] < $2 - 30) { if (!--c[w[lo]]) k--; lo++ }
+      if (k > best) { best = k; nets = ""; split("", s); for (i = lo; i <= n; i++) if (!(w[i] in s)) { s[w[i]] = 1; nets = (nets == "" ? "" : nets ", ") w[i] ".x.x" } } }
+    END { done() }' > "$WORK/pwspread"
+  while IFS="$TAB" read -r user n nets; do
+    look "The account '$user' signed in over SSH with its password from $n different networks within 30 minutes ($nets)."
+    more "A person rarely does that. A group that re-checks SSH passwords it has found does, and then sends no command. If these are not your own machines or VPN exits, change the password and use keys. Names and addresses are shortened here; the sign-in log has them whole. Paper: $PWCHECK"
+  done < "$WORK/pwspread"
+fi
 # ezo writes every order it runs to the system log under a fake kernel-thread name.
 EZO='\[kworker/[0-9]+:[0-9]+S\]|\[IRCIN\]|Bot background pornit'
 N=0
@@ -2010,6 +2042,35 @@ while IFS= read -r f; do
     [ "${V:-0}" -lt 2 ] || more "Here the same fingerprint claims to be $V different versions of OpenSSH, as those two do. A real OpenSSH does not."
     more "The second one belongs to the Outlaw botnet (mdrfckr). The fingerprint names an SSH library and its settings, not one tool: do not block on it alone. Check whether those addresses signed in (above) and use keys instead of passwords for root. Paper: $BASE/en/research/malware-analysis/ssh-honeypot-detector/"
   fi
+done < "$WORK/netlogs"
+# 1.7.5: the client of that password group: SSH-2.0-OpenSSH_7.4 with the fingerprint below. It is also the ordinary client of
+# CentOS 7, so it counts only together with a password sign-in that worked: in the same Cowrie session, or, because neither
+# Zeek nor Suricata says how somebody signed in, from the same public address in this machine's own sign-in log.
+PWHASSH=acaa53e0a7d7ac7d1255103f37901306
+PWHSAY="Many other programs have this fingerprint too: it is the normal client of CentOS 7 and Red Hat 7, so do not block on it. A group that finds and re-checks SSH passwords uses it as well, signs in and sends no command. If you do not know the sign-in, change that password and use keys. Paper: $PWCHECK"
+awk '$3 == "password" {a = $1; sub(/^::ffff:/, "", a); print a}' "$WORK/accepted" | sort -u | pubonly > "$WORK/pwok"
+while IFS= read -r f; do
+  grep -a -F "$PWHASSH" "$f" > "$WORK/pwlines" 2>/dev/null || continue
+  case "$f" in
+    */cowrie.json)
+      grep -a -E "$PWHASSH|\"cowrie\.login\.success\"" "$f" 2>/dev/null | awk -v h="$PWHASSH" '
+        function val(k) { return match($0, "\"" k "\": ?\"[^\"]*\"") ? substr($0, RSTART, RLENGTH) : "" }
+        { s = val("session"); if (s == "") next }
+        index($0, "\"cowrie.login.success\"") { if ($0 ~ /"password": ?"/) { a = val("src_ip"); sub(/"$/, "", a); sub(/.*"/, "", a); ok[s] = a }; next }
+        { seen[s] = 1 }
+        END { for (s in ok) if (s in seen) print ok[s] }' | sort -u | pubonly > "$WORK/pwhits"
+      [ -s "$WORK/pwhits" ] || continue
+      look "$f shows password sign-ins that worked from $(count "$WORK/pwhits") public addresses with the SSH client fingerprint (HASSH) $PWHASSH."
+      more "$PWHSAY This log belongs to a honeypot, so nobody signed in to this machine itself." ;;
+    *)
+      awk -F '\t' '
+        $1 == "#fields" { for (i = 2; i <= NF; i++) if ($i == "id.orig_h") c = i - 1; next }
+        /^[ \t]*[{]/ { if (match($0, /"(src_ip|id\.orig_h)": ?"[^"]*"/)) { a = substr($0, RSTART, RLENGTH); sub(/"$/, "", a); sub(/.*"/, "", a); print a }; next }
+        NF > 5 { print $(c ? c : 3) }' "$WORK/pwlines" | sort -u | grep -F -x -f "$WORK/pwok" > "$WORK/pwhits" 2>/dev/null
+      [ -s "$WORK/pwhits" ] || continue
+      look "$f shows the SSH client fingerprint (HASSH) $PWHASSH from $(count "$WORK/pwhits") public addresses that also signed in to this machine with a password ($(head -n 5 "$WORK/pwhits" | awk -F. '{printf "%s%s", (NR > 1 ? ", " : ""), (NF == 4 ? $1 "." $2 ".x.x" : "an IPv6 address")}'))."
+      more "$PWHSAY" ;;
+  esac
 done < "$WORK/netlogs"
 # 1.7.2: the check for CVE-2026-93616 on Check Point management servers (29 December, TCP 19009), in web server, proxy and
 # sensor logs. Requests from inside the network are left out: Check Point's own machines may use the same address.

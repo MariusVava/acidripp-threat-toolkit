@@ -453,6 +453,7 @@ if ($webDirs.Count -eq 0) {
 # ---- the logs, read once for sections 6 and 8 ----------------------------------------------------------
 $events = @()
 $FailBy = @{}                                                       # address -> failed sign-ins (Windows and OpenSSH)
+$SshPw = New-Object System.Collections.Generic.List[object]          # successful SSH password sign-ins: address, user, time
 $Accepted = New-Object System.Collections.Generic.List[object]       # successful network sign-ins: address, user, how
 if ($IsAdmin) {
   $events = @(Get-WinEvent -FilterHashtable @{ LogName = "Security"; Id = 4624, 4625; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 60000)
@@ -468,7 +469,7 @@ if ($IsAdmin) {
   foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = "OpenSSH/Operational"; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 30000)) {
     $m = [string]$e.Message
     if ($m -match "Failed password for (invalid user )?\S+ from (\S+)") { $FailBy[$matches[2]] = 1 + [int]$FailBy[$matches[2]] }
-    elseif ($m -match "Accepted (password|keyboard-interactive\S*) for (\S+) from (\S+)") { $Accepted.Add(@($matches[3], $matches[2], "SSH password")) }
+    elseif ($m -match "Accepted (password|keyboard-interactive\S*) for (\S+) from (\S+)") { $Accepted.Add(@($matches[3], $matches[2], "SSH password")); if ($matches[1] -eq "password") { $SshPw.Add(@(($matches[3] -replace "^::ffff:", ""), $matches[2], $e.TimeCreated)) } }
   }
 }
 $iis = @(Get-ChildItem -Path "C:\inetpub\logs\LogFiles\*\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 6)
@@ -1218,9 +1219,26 @@ $czName = '(yummycandybar|rudolphrescueshop|cozykoala)(\.|\(2\))st([^a-z0-9]|$)'
 $czRec = '(cottoncandybox(\.|\(2\))ch|woofwoofimapuppy(\.|\(2\))st|catmeowcat(\.|\(2\))st|dogwofwof(\.|\(2\))st|ihatecats(\.|\(2\))ch|ihatekitty(\.|\(3\))com|makka(\.|\(2\))ax)([^a-z0-9-]|$)'
 $ktName = '(^|[^a-z0-9-])drisneycdn(\.|\(3\))com([^a-z0-9-]|$)'
 $camRx = 'mount +-[^"]{0,80}185\.81\.115\.158:|umount +-f +b *;.{0,40}mount +-'
+# 1.7.5: a group that finds and re-checks SSH passwords (December): the same login comes back from several networks within
+# minutes, and no command follows. Its client, OpenSSH 7.4, is also the ordinary one of CentOS 7, so the fingerprint counts
+# only for a public address that also signed in here with a password.
+$pwHassh = "acaa53e0a7d7ac7d1255103f37901306"; $PwCheck = "$Base/en/research/malware-analysis/ssh-password-checkers/"
+$sshPub = @($SshPw | Where-Object { $_[0] -match "^\d+(\.\d+){3}$" -and $_[0] -notmatch "^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2[0-9]|3[01])\.|^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\." } | ForEach-Object { [pscustomobject]@{ Ip = $_[0]; Net = $_[0] -replace "\.\d+\.\d+$", ""; User = $_[1]; At = $_[2] } })
+foreach ($g in @($sshPub | Group-Object User)) {
+  $ev = @($g.Group | Sort-Object At); $lo = 0; $best = @()
+  for ($i = 0; $i -lt $ev.Count; $i++) {
+    while (($ev[$i].At - $ev[$lo].At).TotalMinutes -gt 30) { $lo++ }
+    $nets = @($ev[$lo..$i] | ForEach-Object { $_.Net } | Select-Object -Unique)
+    if ($nets.Count -gt $best.Count) { $best = $nets }
+  }
+  if ($best.Count -ge 3) {
+    Look "The account '$($g.Name.Substring(0, 1))***' signed in over SSH with its password from $($best.Count) different networks within 30 minutes ($(($best | ForEach-Object { "$_.x.x" }) -join ', '))."
+    More "A person rarely does that. A group that re-checks SSH passwords it has found does, and then sends no command. If these are not your own machines or VPN exits, change the password and use keys. Names and addresses are shortened here; the sign-in log has them whole. Paper: $PwCheck"
+  }
+}
 $rotHassh = "f02b0c4629050efa53687c1acd216b58"
 $namedIps = @($Named.Keys | Where-Object { $_ -notmatch "[a-z]" } | Sort-Object)
-$first = "yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|/arm[57]|72\.56\.52\.9:/|umount +-f +b|UpgradeSvcRemote|$rotHassh|" + ((@($namedIps) + $Memo | ForEach-Object { [Regex]::Escape($_) }) -join "|")
+$first = "yummycandybar|rudolphrescueshop|cozykoala|cottoncandybox|woofwoofimapuppy|catmeowcat|dogwofwof|ihatecats|ihatekitty|makka[.(]|drisneycdn|/dlr\.|/arm[57]|72\.56\.52\.9:/|umount +-f +b|UpgradeSvcRemote|$rotHassh|$pwHassh|" + ((@($namedIps) + $Memo | ForEach-Object { [Regex]::Escape($_) }) -join "|")
 foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\Suricata\eve.json", "C:\Suricata\log\eve.json", (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log"), (Join-Path $env:windir "System32\LogFiles\Firewall\pfirewall.log.old"), (Join-Path $env:windir "System32\dns\dns.log"), $dnsLog | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique)) {
   $DbRead++
   $lines = @(Select-String -LiteralPath $log -Pattern $first | ForEach-Object { $_.Line })
@@ -1280,6 +1298,11 @@ foreach ($log in @("C:\Program Files\Suricata\log\eve.json", "C:\Program Files\S
     Look "$log shows $($cam.Count) messages with the command of a camera attack. On 23 December it reached our decoy on TCP port 34567: it tells a camera or recorder to mount a network folder and run a script from it."
     if (@($cam | Where-Object { $_ -match '185\.81\.115\.158|/var;.*mount .* b;|b/d\.sh' }).Count -gt 0) { More "It is the same command: it mounts 185.81.115.158:/srv/nfs/share as b under /var and runs b/d.sh." }
     More "This shows the request, not whether a device obeyed. Close port 34567 to the internet, and look for a device that connects to 185.81.115.158."
+  }
+  $pwIps = @($lines | Where-Object { $_.Contains($pwHassh) -and $_ -match '"src_ip": ?"([^"]*)"' } | ForEach-Object { if ($_ -match '"src_ip": ?"([^"]*)"') { $Matches[1] } } | Sort-Object -Unique | Where-Object { $a = $_; @($sshPub | Where-Object { $_.Ip -eq $a }).Count -gt 0 })
+  if ($pwIps.Count -gt 0) {
+    Look "$log shows the SSH client fingerprint (HASSH) $pwHassh from $($pwIps.Count) public addresses that also signed in to this machine with a password ($(($pwIps | Select-Object -First 5 | ForEach-Object { ($_ -replace '\.\d+\.\d+$', '') + '.x.x' }) -join ', '))."
+    More "Many other programs have this fingerprint too: it is the normal client of CentOS 7 and Red Hat 7, so do not block on it. A group that finds and re-checks SSH passwords uses it as well, signs in and sends no command. If you do not know the sign-in, change that password and use keys. Paper: $PwCheck"
   }
   $hs = @($lines | Where-Object { $_.Contains($rotHassh) })
   if ($hs.Count -gt 0) {
