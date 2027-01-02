@@ -1001,8 +1001,8 @@ for d in /tmp /var/tmp /dev/shm /etc/cron.d /etc/crontab /var/spool/cron /etc/sy
   [ -d "$d" ] || continue
   find "$d/" -xdev -maxdepth 3 -type f -size -2000k 2>/dev/null | head -n 4000 | while IFS= read -r f; do
     case "$f" in "$WORK"/*|*.html|*.htm|*.md|*.pdf|*.eml|*.csv|*.tsv|*acidripp-scan-report-*) continue ;; esac   # our work files; saved pages and reports that quote it
-    grep -q -F -e "$P2PWALLET" -e "$P2PWALLET2" -e "$OLWALLET" -e "$OLAGENT" -e "$OLCHAN" "$f" 2>/dev/null && echo "$f"
-  done >> "$WORK/walletfiles"
+    printf '%s\n' "$f"
+  done | tr '\n' '\0' | xargs -0 grep -l -F -e "$P2PWALLET" -e "$P2PWALLET2" -e "$OLWALLET" -e "$OLAGENT" -e "$OLCHAN" /dev/null 2>/dev/null >> "$WORK/walletfiles"
 done
 sort -u "$WORK/walletfiles" | while IFS= read -r f; do
   if grep -q -F -e "$OLWALLET" "$f" 2>/dev/null; then

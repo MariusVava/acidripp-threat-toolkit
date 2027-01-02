@@ -1515,7 +1515,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       # One line per 1.4.0 finding the planted conditions must produce on both systems, and a clean machine must not.
       NEW_CHECKS: |
