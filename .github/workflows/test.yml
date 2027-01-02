@@ -459,7 +459,7 @@ env:
     end with a dot
     runs at every SSH sign-in
     FROM PROGRAM
-    /arm7
+    requests for /arm5 or /arm7
     175.119.7.220
     202.155.10.159
     162.248.101.188
